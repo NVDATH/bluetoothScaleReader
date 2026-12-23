@@ -24,7 +24,7 @@ def _replace(path, writer, **openArgs):
 
 
 def loadConfig():
-	config = {"devices": [], "defaultDevice": "", "notes": [], "askNote": True, "repeatKitchen": False}
+	config = {"devices": [], "defaultDevice": "", "notes": [], "askNote": True}
 	try:
 		with open(CONFIG_PATH, "r", encoding="utf-8") as f:
 			config.update(json.load(f))
@@ -42,6 +42,15 @@ def loadConfig():
 
 def saveConfig(config):
 	_replace(CONFIG_PATH, lambda f: json.dump(config, f, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def updateDevice(address, key, value):
+	config = loadConfig()
+	for device in config["devices"]:
+		if device["address"] == address:
+			device[key] = value
+			saveConfig(config)
+			return
 
 
 def addNote(note):

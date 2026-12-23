@@ -21,10 +21,22 @@ class BluetoothScalePanel(SettingsPanel):
 		self._default = config["defaultDevice"]
 		helper = guiHelper.BoxSizerHelper(self, sizer=settingsSizer)
 		# Translators: label of the list of saved scales.
-		self.list = helper.addLabeledControl(_("Sca&les:"), wx.ListBox, choices=[])
+		self.list = dialogs.makeList(
+			self, helper, _("Sca&les:"),
+			(
+				# Translators: a column of the list of saved scales.
+				(_("Name"), 180),
+				# Translators: a column of the list of saved scales.
+				(_("Type"), 130),
+				# Translators: a column of the list of saved scales.
+				(_("Default"), 80),
+			),
+			(410, 120),
+		)
 		buttons = guiHelper.ButtonHelper(wx.HORIZONTAL)
 		# Translators: a button that searches for a new scale.
-		buttons.addButton(self, label=_("A&dd scale...")).Bind(wx.EVT_BUTTON, self._onAdd)
+		self.add = buttons.addButton(self, label=_("A&dd scale..."))
+		self.add.Bind(wx.EVT_BUTTON, self._onAdd)
 		# Translators: a button that renames a scale.
 		self.rename = buttons.addButton(self, label=_("Rena&me..."))
 		self.rename.Bind(wx.EVT_BUTTON, self._onRename)
@@ -37,16 +49,13 @@ class BluetoothScalePanel(SettingsPanel):
 		helper.addItem(buttons)
 		self.askNote = helper.addItem(wx.CheckBox(
 			# Translators: a setting.
-			self, label=_("As&k for a note after weighing on a body scale")))
+			self, label=_("Move to the note field after wei&ghing on a body scale")))
 		self.askNote.SetValue(config["askNote"])
-		self.repeat = helper.addItem(wx.CheckBox(
-			# Translators: a setting.
-			self, label=_("Repeat the kitchen scale weight every &5 seconds")))
-		self.repeat.SetValue(config["repeatKitchen"])
 		# Translators: a button that opens the note manager.
 		helper.addItem(wx.Button(self, label=_("Ma&nage notes..."))).Bind(
 			wx.EVT_BUTTON, lambda evt: self._showChild(dialogs.NoteManagerDialog(self)))
-		self.list.Bind(wx.EVT_LISTBOX, lambda evt: self._update())
+		for event in (wx.EVT_LIST_ITEM_SELECTED, wx.EVT_LIST_ITEM_DESELECTED):
+			self.list.Bind(event, lambda evt: (self._update(), evt.Skip()))
 		self._fill(0)
 
 	def _showChild(self, dialog):
@@ -54,22 +63,30 @@ class BluetoothScalePanel(SettingsPanel):
 			return dialog.ShowModal()
 
 	def _fill(self, select):
-		labels = []
-		for device in self._devices:
-			label = f"{device['name']}, {dialogs.kindLabel(device['kind'])}"
-			if device["address"] == self._default:
-				# Translators: marks the default scale in the list.
-				label = _("{scale}, default").format(scale=label)
-			labels.append(label)
-		self.list.Set(labels)
-		if labels:
-			self.list.SetSelection(max(0, min(select, len(labels) - 1)))
+		rows = [
+			(
+				device["name"],
+				dialogs.kindLabel(device["kind"]),
+				# Translators: shown in the Default column for the default scale.
+				_("Yes") if device["address"] == self._default else "",
+			)
+			for device in self._devices
+		]
+		# An emptied list that keeps the focus is spoken as "unknown", so leave it first.
+		if not rows and self.list.HasFocus():
+			self.add.SetFocus()
+		dialogs.fillList(self.list, rows, select)
 		self._update()
 
 	def _update(self):
-		selected = self.list.GetSelection() != wx.NOT_FOUND
+		selected = self._index() is not None
 		for button in (self.rename, self.makeDefault, self.remove):
 			button.Enable(selected)
+
+	def _index(self):
+		"""The selected scale, or None when nothing or only the placeholder is selected."""
+		index = self.list.GetFirstSelected()
+		return index if 0 <= index < len(self._devices) else None
 
 	def _onAdd(self, evt):
 		with dialogs.AddDeviceDialog(self, [d["address"] for d in self._devices]) as dialog:
@@ -82,8 +99,8 @@ class BluetoothScalePanel(SettingsPanel):
 		self.list.SetFocus()
 
 	def _onRename(self, evt):
-		index = self.list.GetSelection()
-		if index == wx.NOT_FOUND:
+		index = self._index()
+		if index is None:
 			return
 		# Translators: prompt and title when renaming a scale.
 		with wx.TextEntryDialog(self, _("Name:"), _("Rename scale"), self._devices[index]["name"]) as dialog:
@@ -93,15 +110,15 @@ class BluetoothScalePanel(SettingsPanel):
 		self.list.SetFocus()
 
 	def _onDefault(self, evt):
-		index = self.list.GetSelection()
-		if index != wx.NOT_FOUND:
+		index = self._index()
+		if index is not None:
 			self._default = self._devices[index]["address"]
 			self._fill(index)
 			self.list.SetFocus()
 
 	def _onRemove(self, evt):
-		index = self.list.GetSelection()
-		if index == wx.NOT_FOUND:
+		index = self._index()
+		if index is None:
 			return
 		# Translators: asked before removing a scale.
 		question = _("Remove {name}?").format(name=self._devices[index]["name"])
@@ -110,16 +127,18 @@ class BluetoothScalePanel(SettingsPanel):
 		if self._devices.pop(index)["address"] == self._default:
 			self._default = self._devices[0]["address"] if self._devices else ""
 		self._fill(index)
-		self.list.SetFocus()
+		(self.list if self._devices else self.add).SetFocus()
 
 	def onSave(self):
 		config = store.loadConfig()
 		old = {d["address"]: d for d in config["devices"]}
 		for device in self._devices:
-			last = old.get(device["address"], {}).get("lastMeasurement")
-			if last:
-				device["lastMeasurement"] = last
+			# These are written while reading, possibly after this panel was opened.
+			stored = old.get(device["address"], {})
+			for key in ("lastMeasurement", "options"):
+				if key in stored:
+					device[key] = stored[key]
 		config.update(
 			devices=self._devices, defaultDevice=self._default,
-			askNote=self.askNote.GetValue(), repeatKitchen=self.repeat.GetValue())
+			askNote=self.askNote.GetValue())
 		store.saveConfig(config)

@@ -10,8 +10,9 @@ from scriptHandler import script
 
 from . import dialogs, store
 from .profiles import KIND_KITCHEN
-from .session import Session, formatReading
+from .session import formatReading
 from .settings import BluetoothScalePanel
+from .window import ReadWindow
 
 addonHandler.initTranslation()
 
@@ -22,7 +23,7 @@ _CATEGORY = _("Bluetooth Scale Reader")
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def __init__(self):
 		super().__init__()
-		self._session = None
+		self._window = None
 		self._last = None  # (device, reading) of the latest stable weight
 		NVDASettingsDialog.categoryClasses.append(BluetoothScalePanel)
 		self._menu = wx.Menu()
@@ -51,7 +52,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._menu.Bind(wx.EVT_MENU, lambda evt: wx.CallAfter(action), item)
 
 	def terminate(self):
-		self._stop(announce=False)
+		self._closeWindow()
 		try:
 			NVDASettingsDialog.categoryClasses.remove(BluetoothScalePanel)
 		except ValueError:
@@ -63,8 +64,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		super().terminate()
 
 	def _toggle(self, device=None):
-		if self._session is not None:
-			self._stop()
+		"""Open the reading window, or close it when called without a device while it is open."""
+		if self._window is not None:
+			self._closeWindow()
 			if device is None:
 				return
 		if device is None:
@@ -76,52 +78,31 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			# Translators: spoken when no scale has been added.
 			ui.message(_("No scale yet. Add one in the settings of Bluetooth Scale Reader."))
 			return
-		session = Session(device, self._onEnd, lambda index, reading: self._onRecorded(device, index, reading))
-		if not session.start():
-			# Translators: spoken when Bluetooth cannot be used.
-			ui.message(_("Bluetooth is not available."))
-			return
-		self._session = session
-		# Translators: spoken when reading starts.
-		ui.message(_("Reading {name}.").format(name=device["name"]))
-
-	def _onEnd(self, session):
-		if session.lastStable is not None:
-			self._last = (session.device, session.lastStable)
-		if self._session is session:
-			self._session = None
-
-	def _onRecorded(self, device, index, reading):
-		if not store.loadConfig()["askNote"]:
-			return
-		# Let the weight be spoken before the dialog takes the focus.
-		wx.CallLater(1500, self._askNote, index, reading)
-
-	def _askNote(self, index, reading):
-		dialog = dialogs.NoteDialog(gui.mainFrame, formatReading(reading.value, reading.unit))
 		gui.mainFrame.prePopup()
-		try:
-			if dialog.ShowModal() == wx.ID_OK and dialog.note:
-				try:
-					store.setNote(index, dialog.note)
-					store.addNote(dialog.note)
-				except OSError:
-					# Translators: spoken when the history file cannot be written.
-					ui.message(_("Could not save to the history."))
-		finally:
-			dialog.Destroy()
-			gui.mainFrame.postPopup()
+		self._window = ReadWindow(gui.mainFrame, device, self._onClosed)
+		self._window.Show()
+		self._window.Raise()
+		gui.mainFrame.postPopup()
+		self._window.startReading()
 
-	def _stop(self, announce=True):
-		if self._session is None:
-			if announce:
-				# Translators: spoken when there is nothing to stop.
-				ui.message(_("Not reading."))
+	def _closeWindow(self):
+		if self._window is not None:
+			self._window.Close()
+
+	def _onClosed(self, window):
+		if window.lastStable is not None:
+			self._last = (window.device, window.lastStable)
+		if self._window is window:
+			self._window = None
+
+	def _stop(self):
+		if self._window is None or self._window.session is None or not self._window.session.active:
+			# Translators: spoken when there is nothing to stop.
+			ui.message(_("Not reading."))
 			return
-		self._session.stop()
-		if announce:
-			# Translators: spoken when reading stops.
-			ui.message(_("Stopped."))
+		self._window.stopReading()
+		# Translators: spoken when reading stops.
+		ui.message(_("Stopped."))
 
 	def _chooseScale(self):
 		devices = store.loadConfig()["devices"]
@@ -140,9 +121,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			wx.CallAfter(self._toggle, devices[index])
 
 	def _current(self):
-		session = self._session
-		if session is not None and session.lastStable is not None:
-			return session.device, session.lastStable
+		window = self._window
+		if window is not None and window.lastStable is not None:
+			return window.device, window.lastStable
 		return self._last
 
 	def _repeat(self):
@@ -179,7 +160,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		wx.CallLater(500, ui.message, _("Saved."))
 
 	# Translators: describes a command.
-	@script(description=_("Start or stop reading the default scale"), category=_CATEGORY)
+	@script(description=_("Open or close the reading window of the default scale"), category=_CATEGORY)
 	def script_toggle(self, gesture):
 		wx.CallAfter(self._toggle)
 
