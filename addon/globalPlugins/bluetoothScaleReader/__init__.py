@@ -3,6 +3,7 @@ import addonHandler
 import globalPluginHandler
 import globalVars
 import gui
+import scriptHandler
 import ui
 import wx
 from gui.settingsDialogs import NVDASettingsDialog
@@ -10,11 +11,14 @@ from scriptHandler import script
 
 from . import dialogs, store
 from .profiles import KIND_KITCHEN
-from .session import formatReading
+from .session import describe
 from .settings import BluetoothScalePanel
 from .window import ReadWindow
 
 addonHandler.initTranslation()
+
+# How long a single press waits for a second one, in milliseconds.
+_DOUBLE_PRESS_MS = 500
 
 # Translators: the category of this add-on's commands in Input Gestures.
 _CATEGORY = _("Bluetooth Scale Reader")
@@ -25,22 +29,20 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		super().__init__()
 		self._window = None
 		self._last = None  # (device, reading) of the latest stable weight
+		self._pressTimer = None
+		self._choosing = False
 		NVDASettingsDialog.categoryClasses.append(BluetoothScalePanel)
 		self._menu = wx.Menu()
-		# Translators: a menu item.
-		self._append(_("&Read default scale"), lambda: self._toggle())
-		# Translators: a menu item that lets the user choose which scale to read.
-		self._append(_("Read a&nother scale..."), self._chooseScale)
-		# Translators: a menu item.
-		self._append(_("S&top reading"), self._stop)
-		# Translators: a menu item.
-		self._append(_("Re&peat last weight"), self._repeat)
-		# Translators: a menu item.
-		self._append(_("Sa&ve last kitchen weight..."), self._saveLast)
+		self._readMenu = wx.Menu()
+		self._readIds = {}
+		self._readShown = None
+		self._readMenu.Bind(wx.EVT_MENU, self._onReadItem)
+		# Translators: a submenu that lists the scales to read.
+		self._menu.AppendSubMenu(self._readMenu, _("&Read"))
+		self._fillReadMenu()
+		store.listeners.append(self._onConfigSaved)
 		# Translators: a menu item.
 		self._append(_("&History..."), lambda: dialogs.showModal(dialogs.HistoryDialog(gui.mainFrame)))
-		# Translators: a menu item.
-		self._append(_("&Manage notes..."), lambda: dialogs.showModal(dialogs.NoteManagerDialog(gui.mainFrame)))
 		# Translators: a menu item.
 		self._append(_("&Settings..."), lambda: gui.mainFrame.popupSettingsDialog(NVDASettingsDialog, BluetoothScalePanel))
 		self._menuItem = gui.mainFrame.sysTrayIcon.toolsMenu.AppendSubMenu(
@@ -52,6 +54,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._menu.Bind(wx.EVT_MENU, lambda evt: wx.CallAfter(action), item)
 
 	def terminate(self):
+		if self._onConfigSaved in store.listeners:
+			store.listeners.remove(self._onConfigSaved)
+		self._cancelPress()
 		self._closeWindow()
 		try:
 			NVDASettingsDialog.categoryClasses.remove(BluetoothScalePanel)
@@ -75,8 +80,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			device = next((d for d in devices if d["address"] == config["defaultDevice"]), None)
 			device = device or (devices[0] if devices else None)
 		if device is None:
-			# Translators: spoken when no scale has been added.
-			ui.message(_("No scale yet. Add one in the settings of Bluetooth Scale Reader."))
+			# Translators: spoken when no device has been added.
+			ui.message(_("No device yet. Add one in the settings of Bluetooth Scale Reader."))
 			return
 		gui.mainFrame.prePopup()
 		self._window = ReadWindow(gui.mainFrame, device, self._onClosed)
@@ -95,89 +100,133 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if self._window is window:
 			self._window = None
 
-	def _stop(self):
-		if self._window is None or self._window.session is None or not self._window.session.active:
-			# Translators: spoken when there is nothing to stop.
-			ui.message(_("Not reading."))
-			return
-		self._window.stopReading()
-		# Translators: spoken when reading stops.
-		ui.message(_("Stopped."))
+	def _deviceLabels(self, config):
+		"""Return (menu label, device) in the order of the list in the settings."""
+		labels = []
+		for number, device in enumerate(config["devices"], 1):
+			label = device["name"].replace("&", "&&")
+			if device["address"] == config["defaultDevice"]:
+				# Translators: marks the default device in the menu of devices.
+				label = _("{name} (default)").format(name=label)
+			if number < 10:
+				label = f"&{number} {label}"
+			labels.append((label, device))
+		return labels
 
-	def _chooseScale(self):
-		devices = store.loadConfig()["devices"]
-		if not devices:
-			self._toggle()
+	def _onConfigSaved(self):
+		wx.CallAfter(self._fillReadMenu)
+
+	def _fillReadMenu(self):
+		labels = self._deviceLabels(store.loadConfig())
+		shown = [(label, device["address"]) for label, device in labels]
+		if shown == self._readShown:
 			return
-		# Translators: prompt and title of the dialog that chooses a scale.
-		dialog = wx.SingleChoiceDialog(gui.mainFrame, _("Scale:"), _("Read a scale"), [d["name"] for d in devices])
-		gui.mainFrame.prePopup()
-		try:
-			index = dialog.GetSelection() if dialog.ShowModal() == wx.ID_OK else None
-		finally:
-			dialog.Destroy()
+		self._readShown = shown
+		for item in list(self._readMenu.GetMenuItems()):
+			self._readMenu.DestroyItem(item)
+		self._readIds = {}
+		for label, device in labels:
+			self._readIds[self._readMenu.Append(wx.ID_ANY, label).GetId()] = device["address"]
+		if not labels:
+			# Translators: shown in the Read submenu when no scale was added.
+			self._readMenu.Append(wx.ID_ANY, _("No devices")).Enable(False)
+
+	def _onReadItem(self, evt):
+		address = self._readIds.get(evt.GetId())
+		if address is not None:
+			wx.CallAfter(self._read, address)
+
+	def _read(self, address):
+		"""From the menu: show the window of this device, opening it when needed."""
+		if self._window is not None and self._window.device["address"] == address:
+			gui.mainFrame.prePopup()
+			self._window.Raise()
 			gui.mainFrame.postPopup()
-		if index is not None:
-			wx.CallAfter(self._toggle, devices[index])
+			return
+		device = next((d for d in store.loadConfig()["devices"] if d["address"] == address), None)
+		if device is not None:
+			self._toggle(device)
 
-	def _current(self):
+	def _activeSession(self):
+		"""Return the running session, or None."""
+		session = None if self._window is None else self._window.session
+		return session if session is not None and session.active else None
+
+	def _speakCurrent(self):
+		session = self._activeSession()
+		if session is not None:
+			session.speakNow()
+			return
 		window = self._window
 		if window is not None and window.lastStable is not None:
-			return window.device, window.lastStable
-		return self._last
-
-	def _repeat(self):
-		current = self._current()
-		if current is None:
+			reading = window.lastStable
+		elif self._last is not None:
+			reading = self._last[1]
+		else:
 			# Translators: spoken when no weight has been read yet.
 			ui.message(_("No weight yet."))
 			return
-		ui.message(formatReading(current[1].value, current[1].unit))
+		# Translators: spoken for a value read earlier, when nothing is being read now.
+		ui.message(_("Last reading: {reading}").format(reading=describe(reading)))
 
-	def _saveLast(self):
-		current = self._current()
-		if current is None or current[0]["kind"] != KIND_KITCHEN:
-			# Translators: spoken when there is no kitchen weight to save.
-			ui.message(_("No kitchen weight to save."))
+	def _tare(self):
+		session = self._activeSession()
+		if session is None:
+			# Translators: spoken when a command needs a scale that is being read.
+			ui.message(_("Not reading."))
 			return
-		device, reading = current
-		dialog = dialogs.NoteDialog(gui.mainFrame, formatReading(reading.value, reading.unit))
+		if self._window.device["kind"] != KIND_KITCHEN:
+			# Translators: spoken when the zero is set while not reading a kitchen scale.
+			ui.message(_("Only for a kitchen scale."))
+			return
+		session.tare()
+
+	def _chooseScale(self):
+		"""Show a menu of the saved devices and read the chosen one."""
+		config = store.loadConfig()
+		devices = config["devices"]
+		if self._choosing:
+			return
+		if not devices:
+			self._toggle()
+			return
+		menu = wx.Menu()
+		ids = [menu.Append(wx.ID_ANY, label).GetId() for label, _device in self._deviceLabels(config)]
+		self._choosing = True
 		gui.mainFrame.prePopup()
 		try:
-			if dialog.ShowModal() != wx.ID_OK:
-				return
-			try:
-				store.addRecord(device, reading, dialog.note)
-				store.addNote(dialog.note)
-			except OSError:
-				# Translators: spoken when the history file cannot be written.
-				ui.message(_("Could not save to the history."))
-				return
+			chosen = gui.mainFrame.GetPopupMenuSelectionFromUser(menu)
 		finally:
-			dialog.Destroy()
 			gui.mainFrame.postPopup()
-		# Translators: spoken after a record was saved.
-		wx.CallLater(500, ui.message, _("Saved."))
+			menu.Destroy()
+			self._choosing = False
+		if chosen in ids:
+			wx.CallAfter(self._toggle, devices[ids.index(chosen)])
+
+	def _cancelPress(self):
+		if self._pressTimer is not None:
+			self._pressTimer.Stop()
+			self._pressTimer = None
 
 	# Translators: describes a command.
-	@script(description=_("Open or close the reading window of the default scale"), category=_CATEGORY)
+	@script(description=_("Open or close the reading window; press twice to choose a device"), category=_CATEGORY)
 	def script_toggle(self, gesture):
-		wx.CallAfter(self._toggle)
+		repeat = scriptHandler.getLastScriptRepeatCount()
+		self._cancelPress()
+		if repeat == 0:
+			self._pressTimer = wx.CallLater(_DOUBLE_PRESS_MS, self._toggle)
+		elif repeat == 1:
+			wx.CallAfter(self._chooseScale)
 
 	# Translators: describes a command.
-	@script(description=_("Repeat the last weight"), category=_CATEGORY)
-	def script_repeat(self, gesture):
-		wx.CallAfter(self._repeat)
+	@script(description=_("Speak the current weight"), category=_CATEGORY)
+	def script_speakCurrent(self, gesture):
+		wx.CallAfter(self._speakCurrent)
 
 	# Translators: describes a command.
-	@script(description=_("Save the last kitchen weight with a note"), category=_CATEGORY)
-	def script_save(self, gesture):
-		wx.CallAfter(self._saveLast)
-
-	# Translators: describes a command.
-	@script(description=_("Open the weight history"), category=_CATEGORY)
-	def script_history(self, gesture):
-		wx.CallAfter(lambda: dialogs.showModal(dialogs.HistoryDialog(gui.mainFrame)))
+	@script(description=_("Set the weight on the kitchen scale as zero (tare)"), category=_CATEGORY)
+	def script_tare(self, gesture):
+		wx.CallAfter(self._tare)
 
 
 if globalVars.appArgs.secure:

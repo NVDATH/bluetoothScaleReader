@@ -5,7 +5,8 @@ import wx
 from gui import guiHelper
 from gui.settingsDialogs import SettingsPanel
 
-from . import dialogs, store
+from . import diagnosticsDialog, dialogs, store, xiaomiDialog
+from .profiles import isTested
 
 addonHandler.initTranslation()
 
@@ -22,7 +23,7 @@ class BluetoothScalePanel(SettingsPanel):
 		helper = guiHelper.BoxSizerHelper(self, sizer=settingsSizer)
 		# Translators: label of the list of saved scales.
 		self.list = dialogs.makeList(
-			self, helper, _("Sca&les:"),
+			self, helper, _("De&vices:"),
 			(
 				# Translators: a column of the list of saved scales.
 				(_("Name"), 180),
@@ -30,48 +31,70 @@ class BluetoothScalePanel(SettingsPanel):
 				(_("Type"), 130),
 				# Translators: a column of the list of saved scales.
 				(_("Default"), 80),
+				# Translators: a column: whether this kind of device was tested with real hardware.
+				(_("Support"), 120),
 			),
-			(410, 120),
+			(530, 120),
 		)
 		buttons = guiHelper.ButtonHelper(wx.HORIZONTAL)
-		# Translators: a button that searches for a new scale.
-		self.add = buttons.addButton(self, label=_("A&dd scale..."))
-		self.add.Bind(wx.EVT_BUTTON, self._onAdd)
-		# Translators: a button that renames a scale.
-		self.rename = buttons.addButton(self, label=_("Rena&me..."))
-		self.rename.Bind(wx.EVT_BUTTON, self._onRename)
 		# Translators: a button that makes a scale the default one.
 		self.makeDefault = buttons.addButton(self, label=_("Set as defaul&t"))
 		self.makeDefault.Bind(wx.EVT_BUTTON, self._onDefault)
-		# Translators: a button that removes a saved scale.
-		self.remove = buttons.addButton(self, label=_("Remo&ve"))
-		self.remove.Bind(wx.EVT_BUTTON, self._onRemove)
+		# Translators: a button that searches for a new scale.
+		self.add = buttons.addButton(self, label=_("A&dd device..."))
+		self.add.Bind(wx.EVT_BUTTON, self._onAdd)
+		# Translators: a button that adds a Xiaomi S200 or S400 scale.
+		self.addXiaomi = buttons.addButton(self, label=_("Add &Xiaomi scale..."))
+		self.addXiaomi.Bind(wx.EVT_BUTTON, self._onAddXiaomi)
 		helper.addItem(buttons)
 		self.askNote = helper.addItem(wx.CheckBox(
 			# Translators: a setting.
 			self, label=_("Move to the note field after wei&ghing on a body scale")))
 		self.askNote.SetValue(config["askNote"])
+		# Translators: a button that writes a report about a device, to send to the developer.
+		helper.addItem(wx.Button(self, label=_("Rep&ort an unsupported or failing device..."))).Bind(
+			wx.EVT_BUTTON, self._onReport)
 		# Translators: a button that opens the note manager.
 		helper.addItem(wx.Button(self, label=_("Ma&nage notes..."))).Bind(
 			wx.EVT_BUTTON, lambda evt: self._showChild(dialogs.NoteManagerDialog(self)))
 		for event in (wx.EVT_LIST_ITEM_SELECTED, wx.EVT_LIST_ITEM_DESELECTED):
 			self.list.Bind(event, lambda evt: (self._update(), evt.Skip()))
+		self.list.Bind(wx.EVT_KEY_DOWN, self._onListKey)
+		self.list.Bind(wx.EVT_CONTEXT_MENU, self._onContextMenu)
 		self._fill(0)
+
+	def _onReport(self, evt):
+		known = [d["address"] for d in self._devices]
+		with diagnosticsDialog.DiagnosticsDialog(self, known) as dialog:
+			dialog.ShowModal()
+			device, xiaomiWanted = dialog.addDevice, dialog.addXiaomi
+		if xiaomiWanted:
+			self._onAddXiaomi(None)
+		elif device is not None:
+			self._devices.append(device)
+			if not self._default:
+				self._default = device["address"]
+			self._fill(len(self._devices) - 1)
+			self.list.SetFocus()
 
 	def _showChild(self, dialog):
 		with dialog:
 			return dialog.ShowModal()
 
+	def _row(self, device):
+		return (
+			device["name"],
+			dialogs.kindLabel(device["kind"]),
+			# Translators: shown in the Default column for the default scale.
+			_("Yes") if device["address"] == self._default else "",
+			# Translators: this kind of device was tested with real hardware.
+			_("Tested") if isTested(device["profile"]) else
+			# Translators: this kind of device was never tested with real hardware.
+			_("Not yet tested"),
+		)
+
 	def _fill(self, select):
-		rows = [
-			(
-				device["name"],
-				dialogs.kindLabel(device["kind"]),
-				# Translators: shown in the Default column for the default scale.
-				_("Yes") if device["address"] == self._default else "",
-			)
-			for device in self._devices
-		]
+		rows = [self._row(device) for device in self._devices]
 		# An emptied list that keeps the focus is spoken as "unknown", so leave it first.
 		if not rows and self.list.HasFocus():
 			self.add.SetFocus()
@@ -79,9 +102,7 @@ class BluetoothScalePanel(SettingsPanel):
 		self._update()
 
 	def _update(self):
-		selected = self._index() is not None
-		for button in (self.rename, self.makeDefault, self.remove):
-			button.Enable(selected)
+		self.makeDefault.Enable(self._index() is not None)
 
 	def _index(self):
 		"""The selected scale, or None when nothing or only the placeholder is selected."""
@@ -92,10 +113,103 @@ class BluetoothScalePanel(SettingsPanel):
 		with dialogs.AddDeviceDialog(self, [d["address"] for d in self._devices]) as dialog:
 			if dialog.ShowModal() != wx.ID_OK:
 				return
+			self._devices = [d for d in self._devices if d["address"] != dialog.device["address"]]
 			self._devices.append(dialog.device)
 		if not self._default:
 			self._default = self._devices[-1]["address"]
 		self._fill(len(self._devices) - 1)
+		self.list.SetFocus()
+
+	def _onAddXiaomi(self, evt):
+		with xiaomiDialog.XiaomiScaleDialog(self) as dialog:
+			if dialog.ShowModal() != wx.ID_OK:
+				return
+			device = dialog.device
+		# Adding a saved scale again replaces it, for a changed bindkey.
+		addresses = [d["address"] for d in self._devices]
+		if device["address"] in addresses:
+			index = addresses.index(device["address"])
+			self._devices[index] = device
+		else:
+			index = len(self._devices)
+			self._devices.append(device)
+		if not self._default:
+			self._default = device["address"]
+		self._fill(index)
+		self.list.SetFocus()
+
+	def _onListKey(self, evt):
+		key = evt.GetKeyCode()
+		modifiers = evt.GetModifiers()
+		if modifiers == wx.MOD_CONTROL and key in (wx.WXK_UP, wx.WXK_DOWN):
+			self._move(-1 if key == wx.WXK_UP else 1)
+		elif modifiers == wx.MOD_NONE and key == wx.WXK_F2:
+			self._onRename(None)
+		elif modifiers == wx.MOD_NONE and key in (wx.WXK_DELETE, wx.WXK_NUMPAD_DELETE):
+			self._onRemove(None)
+		else:
+			evt.Skip()
+
+	def _move(self, step):
+		index = self._index()
+		if index is None or not 0 <= index + step < len(self._devices):
+			return
+		other = index + step
+		devices = self._devices
+		devices[index], devices[other] = devices[other], devices[index]
+		# Changing the text of the focused row is spoken, so each row changes while unfocused.
+		self._setRow(other)
+		self.list.Select(index, False)
+		self.list.Select(other)
+		self.list.Focus(other)
+		self._setRow(index)
+
+	def _setRow(self, row):
+		for column, text in enumerate(self._row(self._devices[row])):
+			self.list.SetItem(row, column, text)
+
+	def _onContextMenu(self, evt):
+		index = self._index()
+		if index is None:
+			return
+		menu = wx.Menu()
+		actions = {}
+
+		def add(label, action, enabled=True, check=None):
+			if check is None:
+				item = menu.Append(wx.ID_ANY, label)
+			else:
+				item = menu.AppendCheckItem(wx.ID_ANY, label)
+				item.Check(check)
+			item.Enable(enabled)
+			actions[item.GetId()] = action
+
+		isDefault = self._devices[index]["address"] == self._default
+		# Translators: a menu item of the list of saved scales.
+		add(_("Set as defaul&t"), self._toggleDefault, check=isDefault)
+		# Translators: a menu item of the list of saved scales.
+		add(_("Rena&me...") + "\tF2", lambda: self._onRename(None))
+		# Translators: a menu item of the list of saved scales.
+		add(_("Remo&ve") + "\tDel", lambda: self._onRemove(None))
+		# Translators: a menu item of the list of saved scales.
+		add(_("Move &up") + "\tCtrl+Up", lambda: self._move(-1), index > 0)
+		# Translators: a menu item of the list of saved scales.
+		add(_("Move do&wn") + "\tCtrl+Down", lambda: self._move(1), index < len(self._devices) - 1)
+		position = self.list.GetItemRect(index).GetBottomLeft()
+		try:
+			chosen = self.list.GetPopupMenuSelectionFromUser(menu, position)
+		finally:
+			menu.Destroy()
+		if chosen in actions:
+			wx.CallAfter(actions[chosen])
+
+	def _toggleDefault(self):
+		index = self._index()
+		if index is None:
+			return
+		address = self._devices[index]["address"]
+		self._default = "" if address == self._default else address
+		self._fill(index)
 		self.list.SetFocus()
 
 	def _onRename(self, evt):
@@ -103,7 +217,7 @@ class BluetoothScalePanel(SettingsPanel):
 		if index is None:
 			return
 		# Translators: prompt and title when renaming a scale.
-		with wx.TextEntryDialog(self, _("Name:"), _("Rename scale"), self._devices[index]["name"]) as dialog:
+		with wx.TextEntryDialog(self, _("Name:"), _("Rename device"), self._devices[index]["name"]) as dialog:
 			if dialog.ShowModal() == wx.ID_OK and dialog.GetValue().strip():
 				self._devices[index]["name"] = dialog.GetValue().strip()
 		self._fill(index)

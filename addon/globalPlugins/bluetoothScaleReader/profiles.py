@@ -7,14 +7,17 @@ from typing import NamedTuple
 
 KIND_BODY = "body"
 KIND_KITCHEN = "kitchen"
+KIND_HEART = "heart"
+KIND_THERMOMETER = "thermometer"
 
 
 class Reading(NamedTuple):
 	value: float
-	unit: str  # "kg", "lb", "jin", "g", or "" when the unit is not supported
+	unit: str  # "kg", "lb", "jin", "g", "bpm", or "" when the unit is not supported
 	stable: bool
 	removed: bool = False
 	measurementId: str = ""  # identifies one weighing, for scales that repeat old results
+	probes: tuple = ()  # thermometer: temperature of each probe, None when unplugged
 
 
 class MiScaleProfile:
@@ -25,7 +28,7 @@ class MiScaleProfile:
 	_V1 = "0000181d-0000-1000-8000-00805f9b34fb"
 	_V2 = "0000181b-0000-1000-8000-00805f9b34fb"
 
-	def decode(self, manufacturerData, serviceData):
+	def decode(self, manufacturerData, serviceData, serviceUuids=()):
 		data = serviceData.get(self._V2)
 		if data is not None and len(data) == 13:
 			flags = data[1]
@@ -56,7 +59,7 @@ class ReflexProfile:
 	kind = KIND_KITCHEN
 	_COMPANY = 0x10CA
 
-	def decode(self, manufacturerData, serviceData):
+	def decode(self, manufacturerData, serviceData, serviceUuids=()):
 		data = manufacturerData.get(self._COMPANY)
 		if data is None or len(data) != 17 or data[0] != 0x0F:
 			return None
@@ -69,13 +72,95 @@ class ReflexProfile:
 		return Reading(value, unit, (data[1] & 0x7F) == 0x05)
 
 
-PROFILES = {p.profileId: p for p in (MiScaleProfile(), ReflexProfile())}
+class HeartRateProfile:
+	"""Standard Bluetooth Heart Rate Monitor (0x180D), including Wear OS apps."""
+
+	profileId = "heartRate"
+	kind = KIND_HEART
+	SERVICE_UUID = "0000180d-0000-1000-8000-00805f9b34fb"
+	CHAR_UUID = "00002a37-0000-1000-8000-00805f9b34fb"
+
+	def decode(self, manufacturerData, serviceData, serviceUuids=()):
+		for uuidKey in (self.SERVICE_UUID, self.CHAR_UUID):
+			raw = serviceData.get(uuidKey)
+			if raw:
+				if len(raw) == 1 and raw[0] > 0:
+					return Reading(float(raw[0]), "bpm", True)
+				reading = self.decodeCharacteristic(raw)
+				if reading is not None:
+					return reading
+		uuids = [u.lower() for u in serviceUuids]
+		if self.SERVICE_UUID in uuids or "180d" in uuids or self.SERVICE_UUID in serviceData:
+			return Reading(0.0, "bpm", False)
+		return None
+
+	def decodeCharacteristic(self, data):
+		if not data or len(data) < 2:
+			return None
+		flags = data[0]
+		if flags & 0x01:
+			if len(data) < 3:
+				return None
+			bpm = int.from_bytes(data[1:3], "little")
+		else:
+			bpm = data[1]
+		return Reading(float(bpm), "bpm", bpm > 0)
 
 
-def identify(manufacturerData, serviceData):
-	"""Return (profile, reading) for a recognized scale, or (None, None)."""
+class IbbqProfile:
+	"""Inkbird IBT-2X and other two probe iBBQ thermometers, read from advertisements.
+
+	Layout follows custom-components/ble_monitor (MIT).
+	"""
+
+	profileId = "ibbq2"
+	kind = KIND_THERMOMETER
+	_COMPANIES = (0x0000, 0x0001)
+	_UNPLUGGED = (-10, -1)  # 0xFFF6, 0xFFFF
+
+	def _payload(self, manufacturerData):
+		for company in self._COMPANIES:
+			data = manufacturerData.get(company)
+			if data is not None and len(data) == 12:
+				return bytes(data)
+		return None
+
+	def matches(self, address, manufacturerData):
+		"""The payload repeats the address of the device, which tells it from other data."""
+		data = self._payload(manufacturerData)
+		if data is None:
+			return False
+		mac = bytes.fromhex(address.replace(":", ""))
+		return data[2:8] in (mac, mac[::-1])
+
+	def decode(self, manufacturerData, serviceData, serviceUuids=()):
+		data = self._payload(manufacturerData)
+		if data is None:
+			return None
+		probes = []
+		for start in (8, 10):
+			raw = int.from_bytes(data[start:start + 2], "little", signed=True)
+			valid = raw not in self._UNPLUGGED and -400 <= raw <= 3000
+			probes.append(raw / 10 if valid else None)
+		connected = [t for t in probes if t is not None]
+		return Reading(max(connected, default=0.0), "C", bool(connected), probes=tuple(probes))
+
+
+PROFILES = {p.profileId: p for p in (MiScaleProfile(), ReflexProfile(), HeartRateProfile(), IbbqProfile())}
+
+
+# Profiles that were checked with a real device. Add to this after a successful test.
+_TESTED = {"miScale", "reflex", "heartRate"}
+
+
+def isTested(profileId):
+	return profileId in _TESTED
+
+
+def identify(manufacturerData, serviceData, serviceUuids=()):
+	"""Return (profile, reading) for a recognized device, or (None, None)."""
 	for profile in PROFILES.values():
-		reading = profile.decode(manufacturerData, serviceData)
+		reading = profile.decode(manufacturerData, serviceData, serviceUuids)
 		if reading is not None:
 			return profile, reading
 	return None, None

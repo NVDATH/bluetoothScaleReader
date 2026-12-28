@@ -1,0 +1,298 @@
+# Bluetooth Scale Reader patch 2: use BleakClient on NVDA's asyncio loop (or hwIo.ble) for Heart Rate GATT
+
+Files to open before applying: scanner.py, session.py
+
+@@@ PATCH 1/3 | globalPlugins/bluetoothScaleReader/scanner.py | Pass BLEDevice object to listener callback
+@@@ OLD
+	def _onDiscovered(self, device, advertisementData, isNew):
+		wx.CallAfter(
+			self._deliver,
+			(device.address or "").upper(),
+			advertisementData.local_name or "",
+			dict(advertisementData.manufacturer_data or {}),
+			dict(advertisementData.service_data or {}),
+			list(advertisementData.service_uuids or []),
+			advertisementData.rssi,
+		)
+@@@ NEW
+	def _onDiscovered(self, device, advertisementData, isNew):
+		wx.CallAfter(
+			self._deliver,
+			(device.address or "").upper(),
+			advertisementData.local_name or "",
+			dict(advertisementData.manufacturer_data or {}),
+			dict(advertisementData.service_data or {}),
+			list(advertisementData.service_uuids or []),
+			advertisementData.rssi,
+			device,
+		)
+@@@ END
+
+@@@ PATCH 2/3 | globalPlugins/bluetoothScaleReader/session.py | Add asyncio and BleakClient imports for GATT Heart Rate connection
+@@@ OLD
+from hwIo import ble
+from logHandler import log
+@@@ NEW
+import asyncio
+
+from bleak import BleakClient
+from logHandler import log
+@@@ END
+
+@@@ PATCH 3/3 | globalPlugins/bluetoothScaleReader/session.py | Connect to Heart Rate GATT characteristic (0x2A37) via BleakClient on background asyncio loop
+@@@ OLD
+	def __init__(self, device, view):
+		self.device = device
+		self._view = view
+		self._profile = PROFILES[device["profile"]]
+		self._listener = Listener(self._onData)
+		self._gattDevice = None
+		self._gattChar = None
+		self._connecting = False
+		self._timer = None
+		self.tracker = TargetTracker()
+		# "off", "change", or a number of seconds as text.
+		self.speech = "change"
+		self.latest = None
+		self.lastStable = None
+		self._spoken = None
+		# Latest reading of the scale itself, and the weight subtracted from it.
+		self._raw = None
+		self._offset = 0.0
+
+	@property
+	def active(self):
+		return self._timer is not None
+
+	def start(self):
+		if not self._listener.start():
+			return False
+		self._startTime = self._lastSeen = self._lastSpoke = time.monotonic()
+		self._ticks = 0
+		self._everSeen = False
+		self._warnedUnit = False
+		self._timer = wx.CallLater(1000, self._tick)
+		if self._profile.kind != KIND_BODY:
+			tones.beep(660, 80)
+		return True
+
+	def stop(self, message=None):
+		if self._timer is None:
+			return
+		self._timer.Stop()
+		self._timer = None
+		self._listener.stop()
+		self._closeGatt()
+		if self._profile.kind != KIND_BODY:
+			tones.beep(440, 80)
+		if message:
+			ui.message(message)
+		self._view.onEnded(message)
+
+	def _closeGatt(self):
+		char, self._gattChar = self._gattChar, None
+		dev, self._gattDevice = self._gattDevice, None
+		self._connecting = False
+		if char is not None:
+			try:
+				char.stopNotifications()
+			except Exception:
+				pass
+		if dev is not None:
+			try:
+				dev.close()
+			except Exception:
+				pass
+
+	def _connectHeartRate(self, address):
+		if self._connecting or self._gattDevice is not None or self._timer is None:
+			return
+		self._connecting = True
+		try:
+			addrInt = int(address.replace(":", ""), 16)
+			dev = ble.Device(addrInt)
+			services = dev.getServices()
+			hrService = next((s for s in services if s.uuid.lower() == self._profile.SERVICE_UUID), None)
+			if hrService is None:
+				dev.close()
+				self._connecting = False
+				return
+			hrChar = next((c for c in hrService.getCharacteristics() if c.uuid.lower() == self._profile.CHAR_UUID), None)
+			if hrChar is None:
+				dev.close()
+				self._connecting = False
+				return
+			self._gattDevice = dev
+			self._gattChar = hrChar
+			hrChar.startNotifications(self._onGattNotify)
+		except Exception:
+			log.error("bluetoothScaleReader: GATT connection failed", exc_info=True)
+			self._closeGatt()
+		finally:
+			self._connecting = False
+
+	def _onGattNotify(self, char, data):
+		wx.CallAfter(self._handleHeartRateData, bytes(data))
+
+	def _handleHeartRateData(self, data):
+		if self._timer is None:
+			return
+		now = time.monotonic()
+		self._lastSeen = now
+		self._everSeen = True
+		reading = self._profile.decodeCharacteristic(data)
+		if reading is None:
+			return
+		self._processContinuousReading(reading, now)
+
+	def _onData(self, address, name, manufacturerData, serviceData, serviceUuids, rssi):
+		if self._timer is None or address != self.device["address"]:
+			return
+		now = time.monotonic()
+		self._lastSeen = now
+		self._everSeen = True
+		if self._profile.kind == KIND_HEART:
+			self._connectHeartRate(address)
+			return
+@@@ NEW
+	def __init__(self, device, view):
+		self.device = device
+		self._view = view
+		self._profile = PROFILES[device["profile"]]
+		self._listener = Listener(self._onData)
+		self._gattStopEvent = None
+		self._gattFuture = None
+		self._connecting = False
+		self._timer = None
+		self.tracker = TargetTracker()
+		# "off", "change", or a number of seconds as text.
+		self.speech = "change"
+		self.latest = None
+		self.lastStable = None
+		self._spoken = None
+		# Latest reading of the scale itself, and the weight subtracted from it.
+		self._raw = None
+		self._offset = 0.0
+
+	@property
+	def active(self):
+		return self._timer is not None
+
+	def start(self):
+		if not self._listener.start():
+			return False
+		self._startTime = self._lastSeen = self._lastSpoke = time.monotonic()
+		self._ticks = 0
+		self._everSeen = False
+		self._warnedUnit = False
+		self._timer = wx.CallLater(1000, self._tick)
+		if self._profile.kind != KIND_BODY:
+			tones.beep(660, 80)
+		return True
+
+	def stop(self, message=None):
+		if self._timer is None:
+			return
+		self._timer.Stop()
+		self._timer = None
+		self._listener.stop()
+		self._closeGatt()
+		if self._profile.kind != KIND_BODY:
+			tones.beep(440, 80)
+		if message:
+			ui.message(message)
+		self._view.onEnded(message)
+
+	def _closeGatt(self):
+		stopEv, self._gattStopEvent = self._gattStopEvent, None
+		fut, self._gattFuture = self._gattFuture, None
+		self._connecting = False
+		if stopEv is not None:
+			try:
+				loop = stopEv._loop
+				loop.call_soon_threadsafe(stopEv.set)
+			except Exception:
+				pass
+		if fut is not None and not fut.done():
+			try:
+				fut.cancel()
+			except Exception:
+				pass
+
+	def _getAsyncLoop(self):
+		try:
+			import _asyncioEventLoop
+			if getattr(_asyncioEventLoop, "loop", None) is not None:
+				return _asyncioEventLoop.loop
+		except Exception:
+			pass
+		from hwIo import ble
+		scanner = ble.scanner
+		for attr in ("_loop", "loop"):
+			loop = getattr(scanner, attr, None)
+			if loop is not None:
+				return loop
+		return None
+
+	def _connectHeartRate(self, bleDevice):
+		if self._connecting or self._gattFuture is not None or self._timer is None:
+			return
+		loop = self._getAsyncLoop()
+		if loop is None:
+			log.error("bluetoothScaleReader: cannot find NVDA asyncio event loop for GATT")
+			return
+		self._connecting = True
+		stopEv = asyncio.Event()
+		stopEv._loop = loop
+		self._gattStopEvent = stopEv
+		self._gattFuture = asyncio.run_coroutine_threadsafe(
+			self._runHeartRateClient(bleDevice, stopEv), loop
+		)
+
+	async def _runHeartRateClient(self, bleDevice, stopEv):
+		try:
+			async with BleakClient(bleDevice) as client:
+				self._connecting = False
+				await client.start_notify(self._profile.CHAR_UUID, self._onGattNotify)
+				await stopEv.wait()
+				try:
+					await client.stop_notify(self._profile.CHAR_UUID)
+				except Exception:
+					pass
+		except asyncio.CancelledError:
+			pass
+		except Exception:
+			log.error("bluetoothScaleReader: GATT connection failed", exc_info=True)
+		finally:
+			wx.CallAfter(self._onGattClosed)
+
+	def _onGattClosed(self):
+		self._connecting = False
+		self._gattFuture = None
+		self._gattStopEvent = None
+
+	def _onGattNotify(self, sender, data):
+		wx.CallAfter(self._handleHeartRateData, bytes(data))
+
+	def _handleHeartRateData(self, data):
+		if self._timer is None:
+			return
+		now = time.monotonic()
+		self._lastSeen = now
+		self._everSeen = True
+		reading = self._profile.decodeCharacteristic(data)
+		if reading is None:
+			return
+		self._processContinuousReading(reading, now)
+
+	def _onData(self, address, name, manufacturerData, serviceData, serviceUuids, rssi, bleDevice=None):
+		if self._timer is None or address != self.device["address"]:
+			return
+		now = time.monotonic()
+		self._lastSeen = now
+		self._everSeen = True
+		if self._profile.kind == KIND_HEART:
+			if bleDevice is not None:
+				self._connectHeartRate(bleDevice)
+			return
+@@@ END

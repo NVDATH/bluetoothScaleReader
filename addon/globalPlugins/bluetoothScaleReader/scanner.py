@@ -50,7 +50,9 @@ class Listener:
 			advertisementData.local_name or "",
 			dict(advertisementData.manufacturer_data or {}),
 			dict(advertisementData.service_data or {}),
+			list(advertisementData.service_uuids or []),
 			advertisementData.rssi,
+			device,
 		)
 
 	def _deliver(self, *args):

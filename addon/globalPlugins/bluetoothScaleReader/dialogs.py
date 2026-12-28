@@ -9,7 +9,7 @@ import wx
 from gui import guiHelper
 
 from . import store
-from .profiles import KIND_BODY, identify
+from .profiles import KIND_BODY, KIND_HEART, identify
 from .scanner import Listener
 from .session import formatReading
 
@@ -22,6 +22,12 @@ def kindLabel(kind):
 	if kind == KIND_BODY:
 		# Translators: a type of scale.
 		return _("body scale")
+	if kind == KIND_HEART:
+		# Translators: a type of sensor.
+		return _("heart rate monitor")
+	if kind == "thermometer":
+		# Translators: a type of sensor.
+		return _("meat thermometer")
 	# Translators: a type of scale.
 	return _("kitchen scale")
 
@@ -80,7 +86,7 @@ def _close():
 class AddDeviceDialog(_Dialog):
 	def __init__(self, parent, knownAddresses):
 		# Translators: title of a dialog.
-		super().__init__(parent, title=_("Add scale"))
+		super().__init__(parent, title=_("Add device"))
 		self._known = set(knownAddresses)
 		self._found = []
 		self.device = None
@@ -88,7 +94,7 @@ class AddDeviceDialog(_Dialog):
 		self.list = makeList(
 			self, helper,
 			# Translators: label of the list of scales found while searching.
-			_("&Scales found (step on the scale or put something on it):"),
+			_("&Devices found (turn the device on and use it):"),
 			(
 				# Translators: a column of the list of found scales.
 				(_("Type"), 150),
@@ -105,23 +111,39 @@ class AddDeviceDialog(_Dialog):
 		# Translators: a button that searches for scales again.
 		self.again = helper.addItem(wx.Button(self, label=_("Search a&gain")))
 		self.again.Bind(wx.EVT_BUTTON, lambda evt: self._startSearch())
+		# Translators: a button that sets up a device from the answer of an AI about a report.
+		helper.addItem(wx.Button(self, label=_("&Import device settings..."))).Bind(wx.EVT_BUTTON, self._onImport)
 		# Translators: label of the field for the name the user gives to a scale.
 		self.name = helper.addLabeledControl(_("&Name:"), wx.TextCtrl)
 		self.list.Bind(wx.EVT_LIST_ITEM_SELECTED, self._onSelect)
 		self._finish(helper, wx.OK | wx.CANCEL)
 		self.Bind(wx.EVT_BUTTON, self._onOk, id=wx.ID_OK)
+		self.Bind(wx.EVT_BUTTON, self._onCancel, id=wx.ID_CANCEL)
+		self.Bind(wx.EVT_CLOSE, self._onCancel)
 		self._listener = Listener(self._onData)
 		self._timer = wx.Timer(self)
 		self.Bind(wx.EVT_TIMER, self._onSecond, self._timer)
 		self._startSearch()
-		self.Bind(wx.EVT_WINDOW_DESTROY, self._onDestroy)
 		self.list.SetFocus()
 
-	def _onDestroy(self, evt):
-		if evt.GetEventObject() is self:
+	def _stopScan(self):
+		if self._timer.IsRunning():
 			self._timer.Stop()
-			self._listener.stop()
-		evt.Skip()
+		self._listener.stop()
+
+	def _onImport(self, evt):
+		from .importDialog import ImportDialog
+		with ImportDialog(self) as dialog:
+			if dialog.ShowModal() != wx.ID_OK:
+				return
+			self.device = dialog.device
+		self._stopScan()
+		self.EndModal(wx.ID_OK)
+
+	def _onCancel(self, evt):
+		self._stopScan()
+		if self.IsModal():
+			self.EndModal(wx.ID_CANCEL)
 
 	def _startSearch(self):
 		if not self._listener.start():
@@ -141,20 +163,22 @@ class AddDeviceDialog(_Dialog):
 		if value < _SEARCH_SECONDS:
 			self._listener.ensureScanning()
 			return
-		self._timer.Stop()
-		self._listener.stop()
+		self._stopScan()
 		self.again.Enable()
 		# Translators: spoken when the search for scales ends. {count} is the number of scales found.
-		ui.message(_("Search finished. Scales found: {count}").format(count=len(self._found)))
+		ui.message(_("Search finished. Devices found: {count}").format(count=len(self._found)))
 
-	def _onData(self, address, name, manufacturerData, serviceData, rssi):
+	def _onData(self, address, name, manufacturerData, serviceData, serviceUuids, rssi, bleDevice=None):
 		if not self.IsModal() or address in self._known:
 			return
-		profile, reading = identify(manufacturerData, serviceData)
+		profile, reading = identify(manufacturerData, serviceData, serviceUuids)
 		if profile is None:
 			return
+		if hasattr(profile, "matches") and not profile.matches(address, manufacturerData):
+			return
 		self._known.add(address)
-		self._found.append((address, profile))
+		label = name or kindLabel(profile.kind)
+		self._found.append((address, profile, label))
 		self.list.Append((kindLabel(profile.kind), address, str(rssi)))
 		# Translators: spoken when a scale is found while searching.
 		ui.message(_("Found: {kind}").format(kind=kindLabel(profile.kind)))
@@ -165,16 +189,17 @@ class AddDeviceDialog(_Dialog):
 	def _onSelect(self, evt):
 		index = self.list.GetFirstSelected()
 		if 0 <= index < len(self._found):
-			self.name.SetValue(kindLabel(self._found[index][1].kind))
+			self.name.SetValue(self._found[index][2])
 
 	def _onOk(self, evt):
 		index = self.list.GetFirstSelected()
 		name = self.name.GetValue().strip()
 		if not 0 <= index < len(self._found) or not name:
 			# Translators: an error in the Add scale dialog.
-			gui.messageBox(_("Choose a scale and enter a name."), _("Add scale"), wx.OK | wx.ICON_ERROR, self)
+			gui.messageBox(_("Choose a device and enter a name."), _("Add device"), wx.OK | wx.ICON_ERROR, self)
 			return
-		address, profile = self._found[index]
+		self._stopScan()
+		address, profile, _label = self._found[index]
 		self.device = {"address": address, "name": name, "profile": profile.profileId, "kind": profile.kind}
 		self.EndModal(wx.ID_OK)
 
@@ -295,8 +320,24 @@ class NoteManagerDialog(_Dialog):
 class HistoryDialog(_Dialog):
 	def __init__(self, parent):
 		# Translators: title of a dialog.
-		super().__init__(parent, title=_("Weight history"))
+		super().__init__(parent, title=_("History"))
 		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
+		self._filterChoices = ("all", "scale", KIND_HEART)
+		self.filterChoice = helper.addLabeledControl(
+			# Translators: filter choice in the history dialog.
+			_("&Show:"),
+			wx.Choice,
+			choices=[
+				# Translators: filter option showing all history records.
+				_("All records"),
+				# Translators: filter option showing only scale records.
+				_("Scales only"),
+				# Translators: filter option showing only heart rate records.
+				_("Heart rate only"),
+			],
+		)
+		self.filterChoice.SetSelection(0)
+		self.filterChoice.Bind(wx.EVT_CHOICE, lambda evt: self._fill(0))
 		self.list = makeList(
 			self, helper,
 			# Translators: label of the history list.
@@ -305,11 +346,11 @@ class HistoryDialog(_Dialog):
 				# Translators: a column of the history list.
 				(_("Date"), 140),
 				# Translators: a column of the history list.
-				(_("Weight"), 140),
+				(_("Value"), 140),
 				# Translators: a column of the history list.
 				(_("Note"), 220),
 				# Translators: a column of the history list.
-				(_("Scale"), 160),
+				(_("Device"), 160),
 			),
 			(680, 300),
 		)
@@ -329,25 +370,48 @@ class HistoryDialog(_Dialog):
 		self.list.SetFocus()
 
 	def _fill(self, select):
-		self._rows = store.loadHistory()
-		if not self._rows and self.list.HasFocus():
+		allRows = store.loadHistory()
+		mode = self._filterChoices[max(0, self.filterChoice.GetSelection())]
+		self._filteredIndices = [
+			i for i, r in enumerate(allRows)
+			if mode == "all"
+			or (mode == KIND_HEART and r.get("kind") == KIND_HEART)
+			or (mode == "scale" and r.get("kind") != KIND_HEART)
+		]
+		self._rows = allRows
+		if not self._filteredIndices and self.list.HasFocus():
 			self.folder.SetFocus()
 		fillList(self.list, [
 			(
-				f"{record['date']} {record['time']}",
-				formatReading(record["value"], record["unit"]),
-				record["note"],
-				record["device"],
+				f"{allRows[i]['date']} {allRows[i]['time']}",
+				self._formatHistoryValue(allRows[i]),
+				allRows[i]["note"],
+				allRows[i]["device"],
 			)
-			for record in reversed(self._rows)
+			for i in reversed(self._filteredIndices)
 		], select)
-		self.edit.Enable(bool(self._rows))
-		self.delete.Enable(bool(self._rows))
+		hasItems = bool(self._filteredIndices)
+		self.edit.Enable(hasItems)
+		self.delete.Enable(hasItems)
+
+	def _formatHistoryValue(self, record):
+		base = formatReading(record["value"], record["unit"])
+		if record.get("kind") == KIND_HEART and record.get("duration"):
+			# Translators: detailed heart rate summary in history list.
+			return _("Avg {avg} bpm (Min {min}, Max {max}, Time {duration})").format(
+				avg=record.get("avg") or int(round(float(record["value"]))),
+				min=record.get("min", "-"),
+				max=record.get("max", "-"),
+				duration=record.get("duration", "-"),
+			)
+		return base
 
 	def _selected(self):
 		"""Return (row in the list, index in the file) or None."""
 		row = self.list.GetFirstSelected()
-		return None if row < 0 else (row, len(self._rows) - 1 - row)
+		if row < 0 or row >= len(self._filteredIndices):
+			return None
+		return (row, self._filteredIndices[len(self._filteredIndices) - 1 - row])
 
 	def _onEdit(self, evt):
 		selected = self._selected()
@@ -355,7 +419,7 @@ class HistoryDialog(_Dialog):
 			return
 		row, index = selected
 		record = self._rows[index]
-		with NoteDialog(self, formatReading(record["value"], record["unit"]), record["note"]) as dialog:
+		with NoteDialog(self, self._formatHistoryValue(record), record["note"]) as dialog:
 			if dialog.ShowModal() != wx.ID_OK:
 				return
 			note = dialog.note
@@ -377,9 +441,12 @@ class HistoryDialog(_Dialog):
 			return
 		rows = store.loadHistory()
 		if index < len(rows):
+			workoutFile = rows[index].get("workoutFile", "")
 			del rows[index]
 			try:
 				store.saveHistory(rows)
+				if workoutFile:
+					store.deleteWorkoutLog(workoutFile)
 			except OSError:
 				self._saveError()
 		self._fill(row)

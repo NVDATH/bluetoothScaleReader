@@ -1,0 +1,726 @@
+# Bluetooth Scale Reader patch 1: fix crash on cancel and add Heart Rate Monitor (180D) support
+
+Files to open before applying: scanner.py, profiles.py, dialogs.py, session.py
+
+@@@ PATCH 1/5 | globalPlugins/bluetoothScaleReader/scanner.py | Pass advertised service_uuids to listener callback
+@@@ OLD
+	def _onDiscovered(self, device, advertisementData, isNew):
+		wx.CallAfter(
+			self._deliver,
+			(device.address or "").upper(),
+			advertisementData.local_name or "",
+			dict(advertisementData.manufacturer_data or {}),
+			dict(advertisementData.service_data or {}),
+			advertisementData.rssi,
+		)
+@@@ NEW
+	def _onDiscovered(self, device, advertisementData, isNew):
+		wx.CallAfter(
+			self._deliver,
+			(device.address or "").upper(),
+			advertisementData.local_name or "",
+			dict(advertisementData.manufacturer_data or {}),
+			dict(advertisementData.service_data or {}),
+			list(advertisementData.service_uuids or []),
+			advertisementData.rssi,
+		)
+@@@ END
+
+@@@ PATCH 2/5 | globalPlugins/bluetoothScaleReader/profiles.py | Add HeartRateProfile (180D) and pass serviceUuids to identify
+@@@ OLD
+KIND_BODY = "body"
+KIND_KITCHEN = "kitchen"
+
+
+class Reading(NamedTuple):
+	value: float
+	unit: str  # "kg", "lb", "jin", "g", or "" when the unit is not supported
+	stable: bool
+	removed: bool = False
+	measurementId: str = ""  # identifies one weighing, for scales that repeat old results
+
+
+class MiScaleProfile:
+	"""Xiaomi Mi Smart Scale (181d) and Body Composition Scale (181b)."""
+
+	profileId = "miScale"
+	kind = KIND_BODY
+	_V1 = "0000181d-0000-1000-8000-00805f9b34fb"
+	_V2 = "0000181b-0000-1000-8000-00805f9b34fb"
+
+	def decode(self, manufacturerData, serviceData):
+		data = serviceData.get(self._V2)
+		if data is not None and len(data) == 13:
+			flags = data[1]
+			return self._reading(flags, data[11:13], bool(data[0] & 0x01), bool(flags & 0x40), data[2:9])
+		data = serviceData.get(self._V1)
+		if data is not None and len(data) == 10:
+			flags = data[0]
+			return self._reading(flags, data[1:3], bool(flags & 0x01), bool(flags & 0x10), data[3:10])
+		return None
+
+	def _reading(self, flags, raw, pounds, jin, stamp):
+		number = int.from_bytes(raw, "little")
+		if jin:
+			value, unit = number / 100, "jin"
+		elif pounds:
+			value, unit = number / 100, "lb"
+		else:
+			value, unit = number / 200, "kg"
+		# The scale sometimes reports a settled weight near zero; that is not a person.
+		stable = bool(flags & 0x20) and value >= 2
+		return Reading(value, unit, stable, bool(flags & 0x80), bytes(stamp).hex())
+
+
+class ReflexProfile:
+	"""ReFleX 500 g kitchen scale (SC02)."""
+
+	profileId = "reflex"
+	kind = KIND_KITCHEN
+	_COMPANY = 0x10CA
+
+	def decode(self, manufacturerData, serviceData):
+		data = manufacturerData.get(self._COMPANY)
+		if data is None or len(data) != 17 or data[0] != 0x0F:
+			return None
+		if functools.reduce(operator.xor, data[:-1]) ^ 0x10 != data[-1]:
+			return None
+		value = int.from_bytes(data[4:6], "big") / 100
+		if data[1] & 0x80 and value:
+			value = -value
+		unit = "g" if data[2] == 0x02 else ""
+		return Reading(value, unit, (data[1] & 0x7F) == 0x05)
+
+
+PROFILES = {p.profileId: p for p in (MiScaleProfile(), ReflexProfile())}
+
+
+def identify(manufacturerData, serviceData):
+	"""Return (profile, reading) for a recognized scale, or (None, None)."""
+	for profile in PROFILES.values():
+		reading = profile.decode(manufacturerData, serviceData)
+		if reading is not None:
+			return profile, reading
+	return None, None
+@@@ NEW
+KIND_BODY = "body"
+KIND_KITCHEN = "kitchen"
+KIND_HEART = "heart"
+
+
+class Reading(NamedTuple):
+	value: float
+	unit: str  # "kg", "lb", "jin", "g", "bpm", or "" when the unit is not supported
+	stable: bool
+	removed: bool = False
+	measurementId: str = ""  # identifies one weighing, for scales that repeat old results
+
+
+class MiScaleProfile:
+	"""Xiaomi Mi Smart Scale (181d) and Body Composition Scale (181b)."""
+
+	profileId = "miScale"
+	kind = KIND_BODY
+	_V1 = "0000181d-0000-1000-8000-00805f9b34fb"
+	_V2 = "0000181b-0000-1000-8000-00805f9b34fb"
+
+	def decode(self, manufacturerData, serviceData, serviceUuids=()):
+		data = serviceData.get(self._V2)
+		if data is not None and len(data) == 13:
+			flags = data[1]
+			return self._reading(flags, data[11:13], bool(data[0] & 0x01), bool(flags & 0x40), data[2:9])
+		data = serviceData.get(self._V1)
+		if data is not None and len(data) == 10:
+			flags = data[0]
+			return self._reading(flags, data[1:3], bool(flags & 0x01), bool(flags & 0x10), data[3:10])
+		return None
+
+	def _reading(self, flags, raw, pounds, jin, stamp):
+		number = int.from_bytes(raw, "little")
+		if jin:
+			value, unit = number / 100, "jin"
+		elif pounds:
+			value, unit = number / 100, "lb"
+		else:
+			value, unit = number / 200, "kg"
+		# The scale sometimes reports a settled weight near zero; that is not a person.
+		stable = bool(flags & 0x20) and value >= 2
+		return Reading(value, unit, stable, bool(flags & 0x80), bytes(stamp).hex())
+
+
+class ReflexProfile:
+	"""ReFleX 500 g kitchen scale (SC02)."""
+
+	profileId = "reflex"
+	kind = KIND_KITCHEN
+	_COMPANY = 0x10CA
+
+	def decode(self, manufacturerData, serviceData, serviceUuids=()):
+		data = manufacturerData.get(self._COMPANY)
+		if data is None or len(data) != 17 or data[0] != 0x0F:
+			return None
+		if functools.reduce(operator.xor, data[:-1]) ^ 0x10 != data[-1]:
+			return None
+		value = int.from_bytes(data[4:6], "big") / 100
+		if data[1] & 0x80 and value:
+			value = -value
+		unit = "g" if data[2] == 0x02 else ""
+		return Reading(value, unit, (data[1] & 0x7F) == 0x05)
+
+
+class HeartRateProfile:
+	"""Standard Bluetooth Heart Rate Monitor (0x180D), including Wear OS apps."""
+
+	profileId = "heartRate"
+	kind = KIND_HEART
+	SERVICE_UUID = "0000180d-0000-1000-8000-00805f9b34fb"
+	CHAR_UUID = "00002a37-0000-1000-8000-00805f9b34fb"
+
+	def decode(self, manufacturerData, serviceData, serviceUuids=()):
+		uuids = [u.lower() for u in serviceUuids]
+		if self.SERVICE_UUID in uuids or "180d" in uuids or self.SERVICE_UUID in serviceData:
+			return Reading(0.0, "bpm", False)
+		return None
+
+	def decodeCharacteristic(self, data):
+		if not data or len(data) < 2:
+			return None
+		flags = data[0]
+		if flags & 0x01:
+			if len(data) < 3:
+				return None
+			bpm = int.from_bytes(data[1:3], "little")
+		else:
+			bpm = data[1]
+		return Reading(float(bpm), "bpm", bpm > 0)
+
+
+PROFILES = {p.profileId: p for p in (MiScaleProfile(), ReflexProfile(), HeartRateProfile())}
+
+
+def identify(manufacturerData, serviceData, serviceUuids=()):
+	"""Return (profile, reading) for a recognized device, or (None, None)."""
+	for profile in PROFILES.values():
+		reading = profile.decode(manufacturerData, serviceData, serviceUuids)
+		if reading is not None:
+			return profile, reading
+	return None, None
+@@@ END
+
+@@@ PATCH 3/5 | globalPlugins/bluetoothScaleReader/dialogs.py | Stop scan safely before dialog destruction to prevent NVDA crash and label heart rate devices
+@@@ OLD
+from . import store
+from .profiles import KIND_BODY, identify
+from .scanner import Listener
+from .session import formatReading
+
+addonHandler.initTranslation()
+
+_SEARCH_SECONDS = 60
+
+
+def kindLabel(kind):
+	if kind == KIND_BODY:
+		# Translators: a type of scale.
+		return _("body scale")
+	# Translators: a type of scale.
+	return _("kitchen scale")
+@@@ NEW
+from . import store
+from .profiles import KIND_BODY, KIND_HEART, identify
+from .scanner import Listener
+from .session import formatReading
+
+addonHandler.initTranslation()
+
+_SEARCH_SECONDS = 60
+
+
+def kindLabel(kind):
+	if kind == KIND_BODY:
+		# Translators: a type of scale.
+		return _("body scale")
+	if kind == KIND_HEART:
+		# Translators: a type of sensor.
+		return _("heart rate monitor")
+	# Translators: a type of scale.
+	return _("kitchen scale")
+@@@ END
+
+@@@ PATCH 4/5 | globalPlugins/bluetoothScaleReader/dialogs.py | Fix crash when canceling AddDeviceDialog during active BLE scan and handle serviceUuids
+@@@ OLD
+		self._finish(helper, wx.OK | wx.CANCEL)
+		self.Bind(wx.EVT_BUTTON, self._onOk, id=wx.ID_OK)
+		self._listener = Listener(self._onData)
+		self._timer = wx.Timer(self)
+		self.Bind(wx.EVT_TIMER, self._onSecond, self._timer)
+		self._startSearch()
+		self.Bind(wx.EVT_WINDOW_DESTROY, self._onDestroy)
+		self.list.SetFocus()
+
+	def _onDestroy(self, evt):
+		if evt.GetEventObject() is self:
+			self._timer.Stop()
+			self._listener.stop()
+		evt.Skip()
+
+	def _startSearch(self):
+		if not self._listener.start():
+			# Translators: spoken when Bluetooth cannot be used.
+			wx.CallAfter(ui.message, _("Bluetooth is not available."))
+			return
+		self.progress.SetValue(0)
+		if self.again.HasFocus():
+			self.list.SetFocus()
+		self.again.Disable()
+		self._timer.Start(1000)
+
+	def _onSecond(self, evt):
+		# NVDA beeps for a progress bar whose value changes.
+		value = self.progress.GetValue() + 1
+		self.progress.SetValue(min(value, _SEARCH_SECONDS))
+		if value < _SEARCH_SECONDS:
+			self._listener.ensureScanning()
+			return
+		self._timer.Stop()
+		self._listener.stop()
+		self.again.Enable()
+		# Translators: spoken when the search for scales ends. {count} is the number of scales found.
+		ui.message(_("Search finished. Scales found: {count}").format(count=len(self._found)))
+
+	def _onData(self, address, name, manufacturerData, serviceData, rssi):
+		if not self.IsModal() or address in self._known:
+			return
+		profile, reading = identify(manufacturerData, serviceData)
+		if profile is None:
+			return
+		self._known.add(address)
+		self._found.append((address, profile))
+		self.list.Append((kindLabel(profile.kind), address, str(rssi)))
+		# Translators: spoken when a scale is found while searching.
+		ui.message(_("Found: {kind}").format(kind=kindLabel(profile.kind)))
+		if len(self._found) == 1:
+			self.list.Select(0)
+			self.list.Focus(0)
+
+	def _onSelect(self, evt):
+		index = self.list.GetFirstSelected()
+		if 0 <= index < len(self._found):
+			self.name.SetValue(kindLabel(self._found[index][1].kind))
+
+	def _onOk(self, evt):
+		index = self.list.GetFirstSelected()
+		name = self.name.GetValue().strip()
+		if not 0 <= index < len(self._found) or not name:
+			# Translators: an error in the Add scale dialog.
+			gui.messageBox(_("Choose a scale and enter a name."), _("Add scale"), wx.OK | wx.ICON_ERROR, self)
+			return
+		address, profile = self._found[index]
+		self.device = {"address": address, "name": name, "profile": profile.profileId, "kind": profile.kind}
+		self.EndModal(wx.ID_OK)
+@@@ NEW
+		self._finish(helper, wx.OK | wx.CANCEL)
+		self.Bind(wx.EVT_BUTTON, self._onOk, id=wx.ID_OK)
+		self.Bind(wx.EVT_BUTTON, self._onCancel, id=wx.ID_CANCEL)
+		self.Bind(wx.EVT_CLOSE, self._onCancel)
+		self._listener = Listener(self._onData)
+		self._timer = wx.Timer(self)
+		self.Bind(wx.EVT_TIMER, self._onSecond, self._timer)
+		self._startSearch()
+		self.list.SetFocus()
+
+	def _stopScan(self):
+		if self._timer.IsRunning():
+			self._timer.Stop()
+		self._listener.stop()
+
+	def _onCancel(self, evt):
+		self._stopScan()
+		if self.IsModal():
+			self.EndModal(wx.ID_CANCEL)
+
+	def _startSearch(self):
+		if not self._listener.start():
+			# Translators: spoken when Bluetooth cannot be used.
+			wx.CallAfter(ui.message, _("Bluetooth is not available."))
+			return
+		self.progress.SetValue(0)
+		if self.again.HasFocus():
+			self.list.SetFocus()
+		self.again.Disable()
+		self._timer.Start(1000)
+
+	def _onSecond(self, evt):
+		# NVDA beeps for a progress bar whose value changes.
+		value = self.progress.GetValue() + 1
+		self.progress.SetValue(min(value, _SEARCH_SECONDS))
+		if value < _SEARCH_SECONDS:
+			self._listener.ensureScanning()
+			return
+		self._stopScan()
+		self.again.Enable()
+		# Translators: spoken when the search for scales ends. {count} is the number of scales found.
+		ui.message(_("Search finished. Scales found: {count}").format(count=len(self._found)))
+
+	def _onData(self, address, name, manufacturerData, serviceData, serviceUuids, rssi):
+		if not self.IsModal() or address in self._known:
+			return
+		profile, reading = identify(manufacturerData, serviceData, serviceUuids)
+		if profile is None:
+			return
+		self._known.add(address)
+		label = name or kindLabel(profile.kind)
+		self._found.append((address, profile, label))
+		self.list.Append((kindLabel(profile.kind), address, str(rssi)))
+		# Translators: spoken when a scale is found while searching.
+		ui.message(_("Found: {kind}").format(kind=kindLabel(profile.kind)))
+		if len(self._found) == 1:
+			self.list.Select(0)
+			self.list.Focus(0)
+
+	def _onSelect(self, evt):
+		index = self.list.GetFirstSelected()
+		if 0 <= index < len(self._found):
+			self.name.SetValue(self._found[index][2])
+
+	def _onOk(self, evt):
+		index = self.list.GetFirstSelected()
+		name = self.name.GetValue().strip()
+		if not 0 <= index < len(self._found) or not name:
+			# Translators: an error in the Add scale dialog.
+			gui.messageBox(_("Choose a scale and enter a name."), _("Add scale"), wx.OK | wx.ICON_ERROR, self)
+			return
+		self._stopScan()
+		address, profile, _label = self._found[index]
+		self.device = {"address": address, "name": name, "profile": profile.profileId, "kind": profile.kind}
+		self.EndModal(wx.ID_OK)
+@@@ END
+
+@@@ PATCH 5/5 | globalPlugins/bluetoothScaleReader/session.py | Support bpm formatting, 6-arg listener callback, and GATT connection for HeartRateProfile
+@@@ OLD
+from . import store
+from .profiles import KIND_BODY, PROFILES
+from .scanner import Listener
+from .target import TargetTracker
+
+addonHandler.initTranslation()
+
+_BODY_TIMEOUT = 120
+_BEEP_EVERY = 2
+_SIGNAL_TIMEOUT = 15
+_FIRST_SIGNAL_TIMEOUT = 60
+
+
+def formatReading(value, unit):
+	units = {
+		# Translators: a unit of weight.
+		"kg": _("kilograms"),
+		# Translators: a unit of weight.
+		"lb": _("pounds"),
+		# Translators: a Chinese unit of weight.
+		"jin": _("jin"),
+		# Translators: a unit of weight.
+		"g": _("grams"),
+	}
+	return f"{float(value):.2f} {units.get(unit, unit)}"
+
+
+class Session:
+	"""view receives onReading(reading), onRecorded(index, reading) and onEnded(message)."""
+
+	def __init__(self, device, view):
+		self.device = device
+		self._view = view
+		self._profile = PROFILES[device["profile"]]
+		self._listener = Listener(self._onData)
+		self._timer = None
+		self.tracker = TargetTracker()
+		# "off", "change", or a number of seconds as text.
+		self.speech = "change"
+		self.latest = None
+		self.lastStable = None
+		self._spoken = None
+		# Latest reading of the scale itself, and the weight subtracted from it.
+		self._raw = None
+		self._offset = 0.0
+
+	@property
+	def active(self):
+		return self._timer is not None
+
+	def start(self):
+		if not self._listener.start():
+			return False
+		self._startTime = self._lastSeen = self._lastSpoke = time.monotonic()
+		self._ticks = 0
+		self._everSeen = False
+		self._warnedUnit = False
+		self._timer = wx.CallLater(1000, self._tick)
+		if self._profile.kind != KIND_BODY:
+			tones.beep(660, 80)
+		return True
+
+	def stop(self, message=None):
+		if self._timer is None:
+			return
+		self._timer.Stop()
+		self._timer = None
+		self._listener.stop()
+		if self._profile.kind != KIND_BODY:
+			tones.beep(440, 80)
+		if message:
+			ui.message(message)
+		self._view.onEnded(message)
+
+	def _onData(self, address, name, manufacturerData, serviceData, rssi):
+		if self._timer is None or address != self.device["address"]:
+			return
+		now = time.monotonic()
+		self._lastSeen = now
+		self._everSeen = True
+		reading = self._profile.decode(manufacturerData, serviceData)
+		if reading is None:
+			return
+		if not reading.unit:
+			if not self._warnedUnit:
+				self._warnedUnit = True
+				# Translators: spoken when the scale uses a unit that cannot be read.
+				ui.message(_("Set the scale unit to grams."))
+			return
+		if self._profile.kind == KIND_BODY:
+			if reading.stable and not reading.removed:
+				self._finishWeighing(reading)
+			return
+		self._raw = reading
+		# Adding 0.0 turns -0.0 into 0.0.
+		reading = reading._replace(value=round(reading.value - self._offset, 2) + 0.0)
+		self.latest = reading
+		event = self.tracker.update(reading.value, reading.stable)
+		text = None
+		if reading.stable:
+			# An emptied pan must not replace the weight that can still be saved.
+			if reading.value > 0:
+				self.lastStable = reading
+			if self._spoken is None or abs(reading.value - self._spoken) >= 0.005:
+				self._spoken = reading.value
+				if self.speech == "change":
+					text = formatReading(reading.value, reading.unit)
+		# The progress bar is updated first, so that its beep does not cut off the target sound.
+		self._view.onReading(reading)
+		message = None
+		if event == "reached":
+			wx.CallLater(250, tones.beep, 1000, 800)
+			# Translators: spoken when the weight reaches the target.
+			message = _("Target reached.")
+		elif event == "over":
+			wx.CallLater(250, tones.beep, 220, 120)
+			wx.CallLater(470, tones.beep, 220, 120)
+			# Translators: spoken when the weight is above the target.
+			message = _("Over by {amount}.").format(
+				amount=formatReading(reading.value - self.tracker.target, reading.unit))
+		# "Off" silences everything about the weight; only the sounds remain.
+		if self.speech != "off":
+			text = ", ".join(filter(None, (text, message)))
+		if text:
+			self._lastSpoke = now
+			ui.message(text)
+@@@ NEW
+from hwIo import ble
+from logHandler import log
+
+from . import store
+from .profiles import KIND_BODY, KIND_HEART, PROFILES
+from .scanner import Listener
+from .target import TargetTracker
+
+addonHandler.initTranslation()
+
+_BODY_TIMEOUT = 120
+_BEEP_EVERY = 2
+_SIGNAL_TIMEOUT = 15
+_FIRST_SIGNAL_TIMEOUT = 60
+
+
+def formatReading(value, unit):
+	if unit == "bpm":
+		# Translators: heart rate in beats per minute.
+		return _("{value} bpm").format(value=int(round(value)))
+	units = {
+		# Translators: a unit of weight.
+		"kg": _("kilograms"),
+		# Translators: a unit of weight.
+		"lb": _("pounds"),
+		# Translators: a Chinese unit of weight.
+		"jin": _("jin"),
+		# Translators: a unit of weight.
+		"g": _("grams"),
+	}
+	return f"{float(value):.2f} {units.get(unit, unit)}"
+
+
+class Session:
+	"""view receives onReading(reading), onRecorded(index, reading) and onEnded(message)."""
+
+	def __init__(self, device, view):
+		self.device = device
+		self._view = view
+		self._profile = PROFILES[device["profile"]]
+		self._listener = Listener(self._onData)
+		self._gattDevice = None
+		self._gattChar = None
+		self._connecting = False
+		self._timer = None
+		self.tracker = TargetTracker()
+		# "off", "change", or a number of seconds as text.
+		self.speech = "change"
+		self.latest = None
+		self.lastStable = None
+		self._spoken = None
+		# Latest reading of the scale itself, and the weight subtracted from it.
+		self._raw = None
+		self._offset = 0.0
+
+	@property
+	def active(self):
+		return self._timer is not None
+
+	def start(self):
+		if not self._listener.start():
+			return False
+		self._startTime = self._lastSeen = self._lastSpoke = time.monotonic()
+		self._ticks = 0
+		self._everSeen = False
+		self._warnedUnit = False
+		self._timer = wx.CallLater(1000, self._tick)
+		if self._profile.kind != KIND_BODY:
+			tones.beep(660, 80)
+		return True
+
+	def stop(self, message=None):
+		if self._timer is None:
+			return
+		self._timer.Stop()
+		self._timer = None
+		self._listener.stop()
+		self._closeGatt()
+		if self._profile.kind != KIND_BODY:
+			tones.beep(440, 80)
+		if message:
+			ui.message(message)
+		self._view.onEnded(message)
+
+	def _closeGatt(self):
+		char, self._gattChar = self._gattChar, None
+		dev, self._gattDevice = self._gattDevice, None
+		self._connecting = False
+		if char is not None:
+			try:
+				char.stopNotifications()
+			except Exception:
+				pass
+		if dev is not None:
+			try:
+				dev.close()
+			except Exception:
+				pass
+
+	def _connectHeartRate(self, address):
+		if self._connecting or self._gattDevice is not None or self._timer is None:
+			return
+		self._connecting = True
+		try:
+			addrInt = int(address.replace(":", ""), 16)
+			dev = ble.Device(addrInt)
+			services = dev.getServices()
+			hrService = next((s for s in services if s.uuid.lower() == self._profile.SERVICE_UUID), None)
+			if hrService is None:
+				dev.close()
+				self._connecting = False
+				return
+			hrChar = next((c for c in hrService.getCharacteristics() if c.uuid.lower() == self._profile.CHAR_UUID), None)
+			if hrChar is None:
+				dev.close()
+				self._connecting = False
+				return
+			self._gattDevice = dev
+			self._gattChar = hrChar
+			hrChar.startNotifications(self._onGattNotify)
+		except Exception:
+			log.error("bluetoothScaleReader: GATT connection failed", exc_info=True)
+			self._closeGatt()
+		finally:
+			self._connecting = False
+
+	def _onGattNotify(self, char, data):
+		wx.CallAfter(self._handleHeartRateData, bytes(data))
+
+	def _handleHeartRateData(self, data):
+		if self._timer is None:
+			return
+		now = time.monotonic()
+		self._lastSeen = now
+		self._everSeen = True
+		reading = self._profile.decodeCharacteristic(data)
+		if reading is None:
+			return
+		self._processContinuousReading(reading, now)
+
+	def _onData(self, address, name, manufacturerData, serviceData, serviceUuids, rssi):
+		if self._timer is None or address != self.device["address"]:
+			return
+		now = time.monotonic()
+		self._lastSeen = now
+		self._everSeen = True
+		if self._profile.kind == KIND_HEART:
+			self._connectHeartRate(address)
+			return
+		reading = self._profile.decode(manufacturerData, serviceData, serviceUuids)
+		if reading is None:
+			return
+		if not reading.unit:
+			if not self._warnedUnit:
+				self._warnedUnit = True
+				# Translators: spoken when the scale uses a unit that cannot be read.
+				ui.message(_("Set the scale unit to grams."))
+			return
+		if self._profile.kind == KIND_BODY:
+			if reading.stable and not reading.removed:
+				self._finishWeighing(reading)
+			return
+		self._raw = reading
+		# Adding 0.0 turns -0.0 into 0.0.
+		reading = reading._replace(value=round(reading.value - self._offset, 2) + 0.0)
+		self._processContinuousReading(reading, now)
+
+	def _processContinuousReading(self, reading, now):
+		self.latest = reading
+		event = self.tracker.update(reading.value, reading.stable)
+		text = None
+		if reading.stable:
+			# An emptied pan must not replace the weight that can still be saved.
+			if reading.value > 0:
+				self.lastStable = reading
+			if self._spoken is None or abs(reading.value - self._spoken) >= 0.005:
+				self._spoken = reading.value
+				if self.speech == "change":
+					text = formatReading(reading.value, reading.unit)
+		# The progress bar is updated first, so that its beep does not cut off the target sound.
+		self._view.onReading(reading)
+		message = None
+		if event == "reached":
+			wx.CallLater(250, tones.beep, 1000, 800)
+			# Translators: spoken when the weight reaches the target.
+			message = _("Target reached.")
+		elif event == "over":
+			wx.CallLater(250, tones.beep, 220, 120)
+			wx.CallLater(470, tones.beep, 220, 120)
+			# Translators: spoken when the weight is above the target.
+			message = _("Over by {amount}.").format(
+				amount=formatReading(reading.value - self.tracker.target, reading.unit))
+		# "Off" silences everything about the weight; only the sounds remain.
+		if self.speech != "off":
+			text = ", ".join(filter(None, (text, message)))
+		if text:
+			self._lastSpoke = now
+			ui.message(text)
+@@@ END
