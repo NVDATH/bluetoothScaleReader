@@ -3,9 +3,9 @@ requires = ["setuptools~=80.9", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "btBatterytics"
+name = "bluetoothScaleReader"
 dynamic = ["version"]
-description = "BT-Batterytics: Bluetooth battery levels, connection times and statistics for NVDA"
+description = "Bluetooth Scale Reader: Reads Bluetooth Low Energy scales, thermometers, heart rate monitors and distance meters aloud, and keeps a history with notes."
 maintainers = [
 	{name = "NVDATH"},
 ]
@@ -19,12 +19,11 @@ classifiers = [
 	"Topic :: Accessibility",
 ]
 readme = "readme.md"
-license = {file = "COPYING.TXT"}
 # This package is not installed as a library; every dependency is tooling used to
 # build, translate, or lint the add-on. They are declared as PEP 735 dependency groups.
 dependencies = []
 [project.urls]
-Repository = "https://github.com/NVDATH/BT-Batterytics"
+Repository = "https://github.com/NVDATH/bluetoothScaleReader"
 
 # PEP 735 dependency groups. `uv sync` installs the `dev` group by default, which
 # pulls in every tool needed to build, translate, and lint the add-on.
@@ -44,10 +43,6 @@ l10n = [
 	"markdown-link-attr-modifier==0.2.1",
 	"mdx-gh-links==0.4",
 ]
-# Tests
-test = [
-	"pytest==8.4.2",
-]
 # Lint
 lint = [
 	"uv==0.13.4",
@@ -59,7 +54,6 @@ dev = [
 	{ include-group = "build" },
 	{ include-group = "l10n" },
 	{ include-group = "lint" },
-	{ include-group = "test" },
 ]
 
 [tool.ruff]
@@ -240,7 +234,3 @@ reportMissingTypeStubs = false
 [tool.setuptools]
 py-modules = []
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-# The add-on is imported as globalPlugins would do it: the package btBatterytics, without NVDA.
-pythonpath = ["addon/globalPlugins"]

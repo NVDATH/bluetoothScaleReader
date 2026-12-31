@@ -439,7 +439,6 @@ class DiagnosticsDialog(dialogs._Dialog):
 			os.makedirs(_reportDir(), exist_ok=True)
 			if header is None:
 				path = self._path
-				gattText = []
 			else:
 				path = os.path.join(_reportDir(), f"report-{time.strftime('%Y%m%d-%H%M%S')}.txt")
 				self._firstPart = diagnostics.formatReport(header, self._collector, device, gatt)

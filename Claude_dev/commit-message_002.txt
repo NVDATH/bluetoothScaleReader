@@ -1,0 +1,12 @@
+Add S400 body values, Xiaomi sync, new history view and more devices
+
+- Xiaomi S400: heart rate, impedance, body composition and several users
+- Sync weighings from the Xiaomi account
+- History as years, months, days and records, with details; open it from the settings
+- Add standard Health Thermometer and Mileseey M130 profiles; mark IBT-2X tested
+- Probe targets work rising and falling, with the progress bar following
+- Add distance meter kind and single value thermometers
+- Device report: better AI prompt, safer paste, connection retries
+- Fix duplicate mnemonics, a crash on closing while asked to save, a stuck
+  heart rate connection, unsaved session data and notes on the wrong record
+- Readme: supported devices, S400 measuring time, M130 limitation
