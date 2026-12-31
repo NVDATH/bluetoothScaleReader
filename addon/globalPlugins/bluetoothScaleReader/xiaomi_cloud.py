@@ -56,14 +56,14 @@ def qr_start():
 			"serviceParam": first.get("serviceParam") or "",
 			"_locale": "en_US",
 			"_dc": str(int(time.time() * 1000)),
-		}
+		},
 	)
 	with opener.open(f"{_ACCOUNT}/longPolling/loginUrl?{query}", timeout=20) as resp:
 		data = _json(resp.read())
 	if not data.get("loginUrl") or not data.get("lp"):
 		# Translators: An error. {reason} comes from the Xiaomi server.
 		raise CloudError(
-			_("Xiaomi did not start a sign-in: {reason}").format(reason=data.get("desc") or data.get("code"))
+			_("Xiaomi did not start a sign-in: {reason}").format(reason=data.get("desc") or data.get("code")),
 		)
 	return opener, data["loginUrl"], data["lp"]
 
@@ -140,11 +140,12 @@ class Session:
 			raise SignInExpired(_("The saved sign-in has expired."))
 		self._security = data["ssecurity"]
 		sign = base64.b64encode(
-			hashlib.sha1(f"nonce={data['nonce']}&{self._security}".encode()).digest()
+			hashlib.sha1(f"nonce={data['nonce']}&{self._security}".encode()).digest(),
 		).decode()
 		sep = "&" if "?" in data["location"] else "?"
 		with self._opener.open(
-			f"{data['location']}{sep}clientSign={urllib.parse.quote(sign, safe='')}", timeout=20
+			f"{data['location']}{sep}clientSign={urllib.parse.quote(sign, safe='')}",
+			timeout=20,
 		):
 			pass
 		self._token = next(
@@ -193,7 +194,9 @@ class Session:
 		for region in REGIONS:
 			try:
 				reply = self.call(
-					region, "/home/device_list", {"getVirtualModel": False, "getHuamiDevices": 0}
+					region,
+					"/home/device_list",
+					{"getVirtualModel": False, "getHuamiDevices": 0},
 				)
 				for item in (reply.get("result") or {}).get("list") or []:
 					item["region"] = region

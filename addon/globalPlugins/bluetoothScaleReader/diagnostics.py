@@ -129,7 +129,7 @@ def inspectGatt(address, seconds, cancel):
 		except Exception as e:
 			what = "connection lost" if connected else "connection failed"
 			lines.append(
-				f"attempt {number}: {what} after {time.monotonic() - start:.1f} s: {type(e).__name__}: {e}"
+				f"attempt {number}: {what} after {time.monotonic() - start:.1f} s: {type(e).__name__}: {e}",
 			)
 		return connected
 
@@ -161,7 +161,7 @@ def formatReport(header, collector, device, gattLines):
 	lines.append(f"advertisements received: {device['count']}")
 	lines.append("")
 	lines.append(
-		"== advertisements (first seen in seconds, count, name, manufacturer, service data, services)"
+		"== advertisements (first seen in seconds, count, name, manufacturer, service data, services)",
 	)
 	for key, (first, count) in device["packets"].items():
 		lines.append(f"{first} x{count} {key}")

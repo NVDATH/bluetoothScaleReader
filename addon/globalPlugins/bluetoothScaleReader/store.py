@@ -257,7 +257,7 @@ def saveWorkoutLog(samples, startEpoch=None):
 					timeCol: isoUtc,
 					"elapsed": _formatElapsed(secInt),
 					"bpm": int(round(bpm)),
-				}
+				},
 			)
 
 	_replace(fullPath, write, encoding="utf-8-sig", newline="")

@@ -97,7 +97,8 @@ class Session:
 		self._view = view
 		if device["profile"] == xiaomi.PROFILE_ID:
 			self._profile = xiaomi.XiaomiScaleProfile(
-				device["address"], store.unprotect(device.get("bindkey", ""))
+				device["address"],
+				store.unprotect(device.get("bindkey", "")),
 			)
 		elif device["profile"] == custom.PROFILE_ID:
 			self._profile = custom.CustomProfile(device["spec"])
@@ -453,7 +454,7 @@ class Session:
 			self._view.onReading(reading)
 			# Translators: spoken while the scale still measures the body. {weight} is the weight.
 			ui.message(
-				_("{weight}. Stay on the scale.").format(weight=formatReading(reading.value, reading.unit))
+				_("{weight}. Stay on the scale.").format(weight=formatReading(reading.value, reading.unit)),
 			)
 			return
 		self._finishWeighing(reading)

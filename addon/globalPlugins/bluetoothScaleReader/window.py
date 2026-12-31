@@ -571,7 +571,10 @@ class ReadWindow(wx.Dialog):
 		# Translators: confirmation dialog after stopping a heart rate session.
 		if (
 			gui.messageBox(
-				summary, _("Save heart rate session"), wx.YES_NO | wx.YES_DEFAULT | wx.ICON_QUESTION, self
+				summary,
+				_("Save heart rate session"),
+				wx.YES_NO | wx.YES_DEFAULT | wx.ICON_QUESTION,
+				self,
 			)
 			!= wx.YES
 		):

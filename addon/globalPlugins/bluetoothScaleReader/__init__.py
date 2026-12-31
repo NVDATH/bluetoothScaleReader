@@ -217,7 +217,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	# Translators: describes a command.
 	@script(
-		description=_("Open or close the reading window; press twice to choose a device"), category=_CATEGORY
+		description=_("Open or close the reading window; press twice to choose a device"),
+		category=_CATEGORY,
 	)
 	def script_toggle(self, gesture):
 		repeat = scriptHandler.getLastScriptRepeatCount()

@@ -233,7 +233,7 @@ class DiagnosticsDialog(dialogs._Dialog):
 		if copied:
 			# Translators: spoken after the browser or the mail program was opened.
 			self._say(
-				_("Attach the report file. Its path is on the clipboard: paste it in the file chooser.")
+				_("Attach the report file. Its path is on the clipboard: paste it in the file chooser."),
 			)
 
 	def _onGitHub(self, evt):
@@ -435,8 +435,8 @@ class DiagnosticsDialog(dialogs._Dialog):
 		# Translators: spoken while the report connects to the device.
 		self._say(
 			_(
-				"Connecting to the device. This can take two minutes. Keep using the device until the report is created."
-			)
+				"Connecting to the device. This can take two minutes. Keep using the device until the report is created.",
+			),
 		)
 		self.progress.Pulse()
 		threading.Thread(
@@ -468,7 +468,7 @@ class DiagnosticsDialog(dialogs._Dialog):
 		if address in self._known:
 			# Translators: asked before reporting a device that is already saved.
 			question = _(
-				"This device is already in your list and the add-on knows it. Create a report anyway?"
+				"This device is already in your list and the add-on knows it. Create a report anyway?",
 			)
 			return gui.messageBox(question, self.GetTitle(), wx.YES_NO | wx.NO_DEFAULT, self) != wx.YES
 		# Translators: asked when the device to report is already supported.
@@ -511,7 +511,7 @@ class DiagnosticsDialog(dialogs._Dialog):
 			self._samples.append(diagnostics.sample(device, gatt, measured))
 			with open(path, "w", encoding="utf-8") as f:
 				f.write(
-					diagnostics.NOTICE + self._firstPart + "\n" + diagnostics.formatSamples(self._samples)
+					diagnostics.NOTICE + self._firstPart + "\n" + diagnostics.formatSamples(self._samples),
 				)
 			# The same measurements for Import device settings.
 			with open(os.path.splitext(path)[0] + ".json", "w", encoding="utf-8") as f:

@@ -21,7 +21,8 @@ def _reports():
 	"""Return (path, content) of every report, newest first."""
 	found = []
 	for path in sorted(
-		glob.glob(os.path.join(glob.escape(store.DATA_DIR), "reports", "*.json")), reverse=True
+		glob.glob(os.path.join(glob.escape(store.DATA_DIR), "reports", "*.json")),
+		reverse=True,
 	):
 		try:
 			with open(path, "r", encoding="utf-8") as f:

@@ -211,7 +211,8 @@ class AddDeviceDialog(_Dialog):
 		self.again.Bind(wx.EVT_BUTTON, lambda evt: self._startSearch())
 		# Translators: a button that sets up a device from the answer of an AI about a report.
 		helper.addItem(wx.Button(self, label=_("&Import device settings..."))).Bind(
-			wx.EVT_BUTTON, self._onImport
+			wx.EVT_BUTTON,
+			self._onImport,
 		)
 		# Translators: label of the field for the name the user gives to a scale.
 		self.name = helper.addLabeledControl(_("&Name:"), wx.TextCtrl)
@@ -298,7 +299,10 @@ class AddDeviceDialog(_Dialog):
 		if not 0 <= index < len(self._found) or not name:
 			# Translators: an error in the Add scale dialog.
 			gui.messageBox(
-				_("Choose a device and enter a name."), _("Add device"), wx.OK | wx.ICON_ERROR, self
+				_("Choose a device and enter a name."),
+				_("Add device"),
+				wx.OK | wx.ICON_ERROR,
+				self,
 			)
 			return
 		self._stopScan()

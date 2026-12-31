@@ -88,7 +88,7 @@ def _summary(records):
 		elif kind == KIND_THERMOMETER:
 			# Translators: the highest temperature of a period.
 			parts.append(
-				_("{name}: highest {value}").format(name=name, value=formatReading(max(values), unit))
+				_("{name}: highest {value}").format(name=name, value=formatReading(max(values), unit)),
 			)
 		elif kind == KIND_KITCHEN:
 			# Translators: the number of weighings of one kitchen scale in a period.
@@ -237,7 +237,7 @@ class HistoryDialog(dialogs._Dialog):
 				_("Day"),
 				# Translators: a column of the history list.
 				_("Time"),
-			)[depth]
+			)[depth],
 		)
 		self.list.SetColumn(0, column)
 		atRecords = depth == len(_KEYS) and bool(rows)
@@ -276,7 +276,7 @@ class HistoryDialog(dialogs._Dialog):
 		self._fill()
 		# Translators: spoken after opening a period of the history.
 		ui.message(
-			_("Opened {period}. Items: {count}").format(period=_periodLabel(key), count=len(self._keys))
+			_("Opened {period}. Items: {count}").format(period=_periodLabel(key), count=len(self._keys)),
 		)
 
 	def _goUp(self):
@@ -286,7 +286,7 @@ class HistoryDialog(dialogs._Dialog):
 		self._fill(cameFrom)
 		# Translators: spoken after returning to the level above.
 		ui.message(
-			_("Back from {item}. Items: {count}").format(item=_periodLabel(cameFrom), count=len(self._keys))
+			_("Back from {item}. Items: {count}").format(item=_periodLabel(cameFrom), count=len(self._keys)),
 		)
 
 	def _onKey(self, evt):
@@ -382,7 +382,7 @@ class HistoryDialog(dialogs._Dialog):
 		if account is None:
 			# Translators: shown when syncing without a saved Xiaomi sign-in.
 			self._syncFailed(
-				_("Sign in first: in the settings, Add Xiaomi scale, then Get scales from the account.")
+				_("Sign in first: in the settings, Add Xiaomi scale, then Get scales from the account."),
 			)
 			return
 		self._syncing = True
@@ -435,5 +435,5 @@ class HistoryDialog(dialogs._Dialog):
 			self._fill(self._key(), focus=False)
 		# Translators: spoken after syncing. {added} and {updated} are numbers of records.
 		ui.message(
-			_("Sync finished. Added: {added}. Updated: {updated}.").format(added=added, updated=updated)
+			_("Sync finished. Added: {added}. Updated: {updated}.").format(added=added, updated=updated),
 		)

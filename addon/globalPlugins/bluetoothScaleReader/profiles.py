@@ -208,7 +208,10 @@ class MileseeyM130Profile:
 				return None
 			unit = match.group(2).lower()
 			return Reading(
-				float(match.group(1)), self._UNITS.get(unit, unit), True, measurementId=bytes(data).hex()
+				float(match.group(1)),
+				self._UNITS.get(unit, unit),
+				True,
+				measurementId=bytes(data).hex(),
 			)
 		advertised = manufacturerData.get(self._COMPANY)
 		if advertised is not None and len(advertised) == 6 and self.SERVICE_UUID in serviceUuids:
