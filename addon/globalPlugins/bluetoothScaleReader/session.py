@@ -82,7 +82,8 @@ def describe(reading):
 	parts = [
 		# Translators: the temperature of one probe of a thermometer.
 		_("Probe {number} {temperature}").format(number=number, temperature=formatReading(t, "C"))
-		for number, t in enumerate(reading.probes, 1) if t is not None
+		for number, t in enumerate(reading.probes, 1)
+		if t is not None
 	]
 	# Translators: a thermometer with no probe plugged in.
 	return ", ".join(parts) or _("No probe connected.")
@@ -95,7 +96,9 @@ class Session:
 		self.device = device
 		self._view = view
 		if device["profile"] == xiaomi.PROFILE_ID:
-			self._profile = xiaomi.XiaomiScaleProfile(device["address"], store.unprotect(device.get("bindkey", "")))
+			self._profile = xiaomi.XiaomiScaleProfile(
+				device["address"], store.unprotect(device.get("bindkey", ""))
+			)
 		elif device["profile"] == custom.PROFILE_ID:
 			self._profile = custom.CustomProfile(device["spec"])
 			standard = PROFILES["healthThermometer"]
@@ -197,7 +200,11 @@ class Session:
 			if reading is not None and reading.stable and reading.value > 0:
 				self._processContinuousReading(reading, now)
 			self._connect(
-				bleDevice or address, self._profile.CHAR_UUID, self._handleHeartRateData, self._onConnected)
+				bleDevice or address,
+				self._profile.CHAR_UUID,
+				self._handleHeartRateData,
+				self._onConnected,
+			)
 			return
 		if address != self.device["address"]:
 			return
@@ -238,12 +245,19 @@ class Session:
 			# An emptied pan must not replace the weight that can still be saved.
 			if reading.value > 0:
 				self.lastStable = reading
-			if (self._spoken is None or getattr(self._profile, "everyReading", False)
-					or abs(reading.value - self._spoken) >= 0.005):
+			if (
+				self._spoken is None
+				or getattr(self._profile, "everyReading", False)
+				or abs(reading.value - self._spoken) >= 0.005
+			):
 				self._spoken = reading.value
 				if self.speech == "change":
 					formatter = getattr(self._view, "formatSpokenReading", None)
-					text = formatter(reading) if callable(formatter) else formatReading(reading.value, reading.unit)
+					text = (
+						formatter(reading)
+						if callable(formatter)
+						else formatReading(reading.value, reading.unit)
+					)
 		# The progress bar is updated first, so that its beep does not cut off the target sound.
 		self._view.onReading(reading)
 		message = None
@@ -256,7 +270,8 @@ class Session:
 			wx.CallLater(470, tones.beep, 220, 120)
 			# Translators: spoken when the weight is above the target.
 			message = _("Over by {amount}.").format(
-				amount=formatReading(reading.value - self.tracker.target, reading.unit))
+				amount=formatReading(reading.value - self.tracker.target, reading.unit),
+			)
 		# "Off" silences everything about the weight; only the sounds remain.
 		if self.speech != "off":
 			text = ", ".join(filter(None, (text, message)))
@@ -304,9 +319,14 @@ class Session:
 		spoken = self._spokenProbes
 		# A body thermometer differs by tenths; two food probes would chatter at that step.
 		step = 1 if len(reading.probes) > 1 else 0.05
-		changed = getattr(self._profile, "everyReading", False) or len(spoken) != len(reading.probes) or any(
-			(old is None) != (new is None) or (new is not None and abs(new - old) >= step)
-			for old, new in zip(spoken, reading.probes))
+		changed = (
+			getattr(self._profile, "everyReading", False)
+			or len(spoken) != len(reading.probes)
+			or any(
+				(old is None) != (new is None) or (new is not None and abs(new - old) >= step)
+				for old, new in zip(spoken, reading.probes)
+			)
+		)
 		text = None
 		if changed:
 			self._spokenProbes = reading.probes
@@ -327,7 +347,8 @@ class Session:
 		"""Point the progress bar at the waiting probe closest to the target."""
 		waiting = [
 			(abs(t - target), number, t)
-			for number, t in enumerate(temperatures, 1) if t is not None and self._sides.get(number)
+			for number, t in enumerate(temperatures, 1)
+			if t is not None and self._sides.get(number)
 		]
 		if waiting:
 			_apart, number, temperature = min(waiting)
@@ -411,7 +432,9 @@ class Session:
 	def _isSaved(self, reading):
 		"""The scale keeps advertising the previous result."""
 		stored = next(
-			(d for d in store.loadConfig()["devices"] if d["address"] == self.device["address"]), None)
+			(d for d in store.loadConfig()["devices"] if d["address"] == self.device["address"]),
+			None,
+		)
 		return stored is not None and reading.measurementId == stored.get("lastMeasurement")
 
 	def _onBodyReading(self, reading):
@@ -429,7 +452,9 @@ class Session:
 			self.latest = reading
 			self._view.onReading(reading)
 			# Translators: spoken while the scale still measures the body. {weight} is the weight.
-			ui.message(_("{weight}. Stay on the scale.").format(weight=formatReading(reading.value, reading.unit)))
+			ui.message(
+				_("{weight}. Stay on the scale.").format(weight=formatReading(reading.value, reading.unit))
+			)
 			return
 		self._finishWeighing(reading)
 

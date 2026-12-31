@@ -123,4 +123,3 @@ round(reading.value - self._offset, 3) + 0.0
 						window.Hide()
 						window.Disable()
 @@@ END
-

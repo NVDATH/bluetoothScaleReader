@@ -87,14 +87,22 @@ class DiagnosticsDialog(dialogs._Dialog):
 
 		self.status, _windows = labeled(
 			# Translators: label of the read-only field with the instructions of the report.
-			_("&Instructions:"), wx.TextCtrl, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(480, 80))
+			_("&Instructions:"),
+			wx.TextCtrl,
+			style=wx.TE_MULTILINE | wx.TE_READONLY,
+			size=(480, 80),
+		)
 		# Translators: a button that starts the first scan of the report.
 		self.next = helper.addItem(wx.Button(self, label=_("&Start: scan with the device off")))
 		self.next.Bind(wx.EVT_BUTTON, self._onNext)
 		self.progress = helper.addItem(wx.Gauge(self, range=100, size=(480, 20)))
 		self.list, self._listWindows = labeled(
 			# Translators: label of the list of devices found for the report.
-			_("Choose your &device:"), wx.ListCtrl, style=wx.LC_REPORT | wx.LC_SINGLE_SEL, size=(480, 130))
+			_("Choose your &device:"),
+			wx.ListCtrl,
+			style=wx.LC_REPORT | wx.LC_SINGLE_SEL,
+			size=(480, 130),
+		)
 		columns = (
 			# Translators: a column of the list of found devices.
 			(_("Name"), 160),
@@ -113,10 +121,14 @@ class DiagnosticsDialog(dialogs._Dialog):
 		self.showAll.Bind(wx.EVT_CHECKBOX, lambda evt: self._fillCandidates())
 		self.model, self._modelWindows = labeled(
 			# Translators: label of a field.
-			_("Device name or &model (change it if you know better):"), wx.TextCtrl)
+			_("Device name or &model (change it if you know better):"),
+			wx.TextCtrl,
+		)
 		self.measured, self._measuredWindows = labeled(
 			# Translators: label of a field. The user may be blind, so it does not ask for what a screen shows.
-			_("&What did you measure? Add its weight or value if you know it (optional):"), wx.TextCtrl)
+			_("&What did you measure? Add its weight or value if you know it (optional):"),
+			wx.TextCtrl,
+		)
 		# Translators: a button that connects to the chosen device and writes the report.
 		self.create = helper.addItem(wx.Button(self, label=_("Create &report")))
 		self.create.Bind(wx.EVT_BUTTON, self._onCreate)
@@ -152,13 +164,33 @@ class DiagnosticsDialog(dialogs._Dialog):
 		groups = (
 			([self.next], next),
 			([self.progress], progress),
-			(self._listWindows + [self.showAll] + self._modelWindows + self._measuredWindows + [self.create], choose),
+			(
+				self._listWindows
+				+ [self.showAll]
+				+ self._modelWindows
+				+ self._measuredWindows
+				+ [self.create],
+				choose,
+			),
 			([self.folder, self.copy, self.more, self.github, self.email], folder),
 		)
 		if sample:
 			groups = (
-				([self.next, self.progress, self.list, self.showAll, self.folder, self.copy, self.more,
-					self.github, self.email] + self._modelWindows, False),
+				(
+					[
+						self.next,
+						self.progress,
+						self.list,
+						self.showAll,
+						self.folder,
+						self.copy,
+						self.more,
+						self.github,
+						self.email,
+					]
+					+ self._modelWindows,
+					False,
+				),
 				([w for w in self._listWindows if w is not self.list], False),
 				(self._measuredWindows + [self.create], True),
 			)
@@ -200,13 +232,16 @@ class DiagnosticsDialog(dialogs._Dialog):
 			return
 		if copied:
 			# Translators: spoken after the browser or the mail program was opened.
-			self._say(_("Attach the report file. Its path is on the clipboard: paste it in the file chooser."))
+			self._say(
+				_("Attach the report file. Its path is on the clipboard: paste it in the file chooser.")
+			)
 
 	def _onGitHub(self, evt):
 		# Translators: asked before reporting on GitHub.
 		question = _(
 			"GitHub issues are public. The report file has the Bluetooth address of your device "
-			"and measured values. Continue?")
+			"and measured values. Continue?",
+		)
 		if gui.messageBox(question, self.GetTitle(), wx.YES_NO | wx.NO_DEFAULT, self) != wx.YES:
 			return
 		subject, body = self._message()
@@ -237,9 +272,12 @@ class DiagnosticsDialog(dialogs._Dialog):
 			self._phase = "device"
 			self._collector.startDevicePhase()
 			# Translators: instructions of the second step of the report.
-			self._say(_(
-				"Step 2 of 3. Turn the device on now and use it as you normally do, several times if you can. "
-				"You have one minute."))
+			self._say(
+				_(
+					"Step 2 of 3. Turn the device on now and use it as you normally do, several times if you can. "
+					"You have one minute.",
+				),
+			)
 		else:
 			self._phase = "baseline"
 			# Translators: spoken while the surroundings are scanned.
@@ -259,7 +297,11 @@ class DiagnosticsDialog(dialogs._Dialog):
 			fe95 = serviceData.get("0000fe95-0000-1000-8000-00805f9b34fb")
 			if fe95 and int.from_bytes(bytes(fe95)[2:4], "little") in _XIAOMI_PRODUCTS:
 				self._collector.devices[address].setdefault("recognized", set()).add(_XIAOMI)
-			if profile is not None and hasattr(profile, "matches") and not profile.matches(address, manufacturerData):
+			if (
+				profile is not None
+				and hasattr(profile, "matches")
+				and not profile.matches(address, manufacturerData)
+			):
 				profile = None
 			if profile is not None:
 				device = self._collector.devices[address]
@@ -289,10 +331,13 @@ class DiagnosticsDialog(dialogs._Dialog):
 			self.next.SetLabel(_("&Next: scan with the device on"))
 			self._display(next=True)
 			# Translators: instructions after the first step.
-			self._say(_(
-				"Surroundings recorded. Get ready before you press Next. Have something ready to measure: "
-				"an item of known weight for a scale, warm water for a food probe, yourself for a body "
-				"thermometer or heart rate monitor, a wall for a distance meter."))
+			self._say(
+				_(
+					"Surroundings recorded. Get ready before you press Next. Have something ready to measure: "
+					"an item of known weight for a scale, warm water for a food probe, yourself for a body "
+					"thermometer or heart rate monitor, a wall for a distance meter.",
+				),
+			)
 			self.next.SetFocus()
 			return
 		# Translators: a button that scans again with the device on.
@@ -307,15 +352,19 @@ class DiagnosticsDialog(dialogs._Dialog):
 		self.showAll.SetValue(False)
 		self._fillCandidates()
 		# Translators: instructions of the third step of the report.
-		self._say(_(
-			"Step 3 of 3. Choose your device, check its name, then press Create report. "
-			"Keep the device on and close its phone app."))
+		self._say(
+			_(
+				"Step 3 of 3. Choose your device, check its name, then press Create report. "
+				"Keep the device on and close its phone app.",
+			),
+		)
 		self.list.SetFocus()
 
 	def _fillCandidates(self):
 		everything = self._collector.candidates()
 		likely = [
-			d for d in everything
+			d
+			for d in everything
 			if d.get("recognized") or (self._collector.isNew(d["address"]) and d["rssi"] >= _NEAR_SIGNAL)
 		]
 		chosen = everything if self.showAll.GetValue() or not likely else likely
@@ -323,10 +372,13 @@ class DiagnosticsDialog(dialogs._Dialog):
 		self._candidates = sorted(chosen, key=lambda d: not d.get("recognized"))
 		# Translators: shown in the New column.
 		yes = _("Yes")
-		dialogs.fillList(self.list, [
-			(d["name"], d["address"], yes if self._collector.isNew(d["address"]) else "", str(d["rssi"]))
-			for d in self._candidates
-		])
+		dialogs.fillList(
+			self.list,
+			[
+				(d["name"], d["address"], yes if self._collector.isNew(d["address"]) else "", str(d["rssi"]))
+				for d in self._candidates
+			],
+		)
 		self._onSelect(None)
 
 	def _onSelect(self, evt):
@@ -381,20 +433,30 @@ class DiagnosticsDialog(dialogs._Dialog):
 		self._phase = "report"
 		self._display(progress=True)
 		# Translators: spoken while the report connects to the device.
-		self._say(_("Connecting to the device. This can take two minutes. Keep using the device until the report is created."))
+		self._say(
+			_(
+				"Connecting to the device. This can take two minutes. Keep using the device until the report is created."
+			)
+		)
 		self.progress.Pulse()
 		threading.Thread(
-			target=self._report, args=(device, header, measured),
-			name="BluetoothScaleReaderDiagnostics", daemon=True).start()
+			target=self._report,
+			args=(device, header, measured),
+			name="BluetoothScaleReaderDiagnostics",
+			daemon=True,
+		).start()
 
 	def _onMore(self, evt):
 		self._adding = True
 		self.measured.SetValue("")
 		self._display(sample=True)
 		# Translators: instructions for adding a measurement to the report.
-		self._say(_(
-			"Measure something with a different value. Type what it is, keep the device on, "
-			"then press Create report."))
+		self._say(
+			_(
+				"Measure something with a different value. Type what it is, keep the device on, "
+				"then press Create report.",
+			),
+		)
 		self.measured.SetFocus()
 
 	def _offerAdd(self, device):
@@ -405,12 +467,15 @@ class DiagnosticsDialog(dialogs._Dialog):
 		address = device["address"]
 		if address in self._known:
 			# Translators: asked before reporting a device that is already saved.
-			question = _("This device is already in your list and the add-on knows it. Create a report anyway?")
+			question = _(
+				"This device is already in your list and the add-on knows it. Create a report anyway?"
+			)
 			return gui.messageBox(question, self.GetTitle(), wx.YES_NO | wx.NO_DEFAULT, self) != wx.YES
 		# Translators: asked when the device to report is already supported.
 		question = _(
 			"The add-on already supports this device. Add it to your devices now? "
-			"Choose No to create a report anyway.")
+			"Choose No to create a report anyway.",
+		)
 		answer = gui.messageBox(question, self.GetTitle(), wx.YES_NO | wx.CANCEL, self)
 		if answer == wx.NO:
 			return False
@@ -445,14 +510,20 @@ class DiagnosticsDialog(dialogs._Dialog):
 				self._samples = []
 			self._samples.append(diagnostics.sample(device, gatt, measured))
 			with open(path, "w", encoding="utf-8") as f:
-				f.write(diagnostics.NOTICE + self._firstPart + "\n" + diagnostics.formatSamples(self._samples))
+				f.write(
+					diagnostics.NOTICE + self._firstPart + "\n" + diagnostics.formatSamples(self._samples)
+				)
 			# The same measurements for Import device settings.
 			with open(os.path.splitext(path)[0] + ".json", "w", encoding="utf-8") as f:
-				json.dump({
-					"address": self._device["address"],
-					"name": self._device["name"] or os.path.basename(path),
-					"samples": self._samples,
-				}, f, ensure_ascii=False)
+				json.dump(
+					{
+						"address": self._device["address"],
+						"name": self._device["name"] or os.path.basename(path),
+						"samples": self._samples,
+					},
+					f,
+					ensure_ascii=False,
+				)
 		except Exception:
 			log.error("bluetoothScaleReader: diagnostics failed", exc_info=True)
 			path = None
@@ -477,8 +548,13 @@ class DiagnosticsDialog(dialogs._Dialog):
 			self.create.SetFocus()
 			return
 		# Translators: spoken after the report was written. {name} is the file name.
-		self._say(_(
-			"Report created: {name}. Measurements: {count}. You can send it, or add another measurement "
-			"and give the file to an AI, then import its answer in Add device.").format(
-			name=os.path.basename(path), count=len(self._samples)))
+		self._say(
+			_(
+				"Report created: {name}. Measurements: {count}. You can send it, or add another measurement "
+				"and give the file to an AI, then import its answer in Add device.",
+			).format(
+				name=os.path.basename(path),
+				count=len(self._samples),
+			),
+		)
 		self.folder.SetFocus()

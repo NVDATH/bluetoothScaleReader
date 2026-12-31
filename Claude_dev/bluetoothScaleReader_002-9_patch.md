@@ -88,4 +88,3 @@ _("Connecting to the device. This takes up to a minute. Use the device now.")
 @@@ NEW
 _("Connecting to the device. This can take two minutes. Keep using the device until the report is created.")
 @@@ END
-

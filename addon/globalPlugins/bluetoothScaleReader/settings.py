@@ -23,7 +23,9 @@ class BluetoothScalePanel(SettingsPanel):
 		helper = guiHelper.BoxSizerHelper(self, sizer=settingsSizer)
 		# Translators: label of the list of saved scales.
 		self.list = dialogs.makeList(
-			self, helper, _("De&vices:"),
+			self,
+			helper,
+			_("De&vices:"),
 			(
 				# Translators: a column of the list of saved scales.
 				(_("Name"), 180),
@@ -50,19 +52,29 @@ class BluetoothScalePanel(SettingsPanel):
 		self.users = buttons.addButton(self, label=_("User&s..."))
 		self.users.Bind(wx.EVT_BUTTON, self._onUsers)
 		helper.addItem(buttons)
-		self.askNote = helper.addItem(wx.CheckBox(
-			# Translators: a setting.
-			self, label=_("Move to the note field after wei&ghing on a body scale")))
+		self.askNote = helper.addItem(
+			wx.CheckBox(
+				# Translators: a setting.
+				self,
+				label=_("Move to the note field after wei&ghing on a body scale"),
+			),
+		)
 		self.askNote.SetValue(config["askNote"])
 		# Translators: a button that opens the history.
 		helper.addItem(wx.Button(self, label=_("&History..."))).Bind(
-			wx.EVT_BUTTON, lambda evt: self._showChild(historyDialog.HistoryDialog(self)))
+			wx.EVT_BUTTON,
+			lambda evt: self._showChild(historyDialog.HistoryDialog(self)),
+		)
 		# Translators: a button that writes a report about a device, to send to the developer.
 		helper.addItem(wx.Button(self, label=_("Rep&ort an unsupported or failing device..."))).Bind(
-			wx.EVT_BUTTON, self._onReport)
+			wx.EVT_BUTTON,
+			self._onReport,
+		)
 		# Translators: a button that opens the note manager.
 		helper.addItem(wx.Button(self, label=_("Ma&nage notes..."))).Bind(
-			wx.EVT_BUTTON, lambda evt: self._showChild(dialogs.NoteManagerDialog(self)))
+			wx.EVT_BUTTON,
+			lambda evt: self._showChild(dialogs.NoteManagerDialog(self)),
+		)
 		for event in (wx.EVT_LIST_ITEM_SELECTED, wx.EVT_LIST_ITEM_DESELECTED):
 			self.list.Bind(event, lambda evt: (self._update(), evt.Skip()))
 		self.list.Bind(wx.EVT_KEY_DOWN, self._onListKey)
@@ -94,9 +106,10 @@ class BluetoothScalePanel(SettingsPanel):
 			# Translators: shown in the Default column for the default scale.
 			_("Yes") if device["address"] == self._default else "",
 			# Translators: this kind of device was tested with real hardware.
-			_("Tested") if isTested(device["profile"]) else
+			_("Tested")
+			if isTested(device["profile"])
 			# Translators: this kind of device was never tested with real hardware.
-			_("Not yet tested"),
+			else _("Not yet tested"),
 		)
 
 	def _fill(self, select):
@@ -278,6 +291,8 @@ class BluetoothScalePanel(SettingsPanel):
 				if key in stored:
 					device[key] = stored[key]
 		config.update(
-			devices=self._devices, defaultDevice=self._default,
-			askNote=self.askNote.GetValue())
+			devices=self._devices,
+			defaultDevice=self._default,
+			askNote=self.askNote.GetValue(),
+		)
 		store.saveConfig(config)

@@ -62,4 +62,3 @@
 		details = reading.details or {}
 		if self._pending is not None:
 @@@ END
-

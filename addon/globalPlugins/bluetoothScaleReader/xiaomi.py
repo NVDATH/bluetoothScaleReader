@@ -37,7 +37,7 @@ _SBOX = _makeSbox()
 
 
 def _roundKeys(key):
-	words = [list(key[i:i + 4]) for i in range(0, 16, 4)]
+	words = [list(key[i : i + 4]) for i in range(0, 16, 4)]
 	rcon = 1
 	for i in range(4, 44):
 		word = list(words[i - 1])
@@ -46,7 +46,7 @@ def _roundKeys(key):
 			word[0] ^= rcon
 			rcon = _xtime(rcon)
 		words.append([a ^ b for a, b in zip(words[i - 4], word)])
-	return [sum(words[i:i + 4], []) for i in range(0, 44, 4)]
+	return [sum(words[i : i + 4], []) for i in range(0, 44, 4)]
 
 
 def _encryptBlock(keys, block):
@@ -57,7 +57,7 @@ def _encryptBlock(keys, block):
 		if number < 10:
 			mixed = []
 			for c in range(0, 16, 4):
-				a = state[c:c + 4]
+				a = state[c : c + 4]
 				total = a[0] ^ a[1] ^ a[2] ^ a[3]
 				mixed += [a[i] ^ total ^ _xtime(a[i] ^ a[(i + 1) % 4]) for i in range(4)]
 			state = mixed
@@ -76,7 +76,7 @@ def ccmDecrypt(key, nonce, data, tag, aad):
 	plain = bytearray()
 	for start in range(0, len(data), 16):
 		stream = counter(start // 16 + 1)
-		plain += bytes(a ^ b for a, b in zip(data[start:start + 16], stream))
+		plain += bytes(a ^ b for a, b in zip(data[start : start + 16], stream))
 	flags = (0x40 if aad else 0) | ((len(tag) - 2) // 2) << 3 | (q - 1)
 	blocks = bytes([flags]) + nonce + len(plain).to_bytes(q, "big")
 	if aad:
@@ -85,8 +85,8 @@ def ccmDecrypt(key, nonce, data, tag, aad):
 	blocks += bytes(plain) + bytes(-len(plain) % 16)
 	mac = bytes(16)
 	for start in range(0, len(blocks), 16):
-		mac = _encryptBlock(keys, [a ^ b for a, b in zip(mac, blocks[start:start + 16])])
-	expected = bytes(a ^ b for a, b in zip(mac, counter(0)))[:len(tag)]
+		mac = _encryptBlock(keys, [a ^ b for a, b in zip(mac, blocks[start : start + 16])])
+	expected = bytes(a ^ b for a, b in zip(mac, counter(0)))[: len(tag)]
 	return bytes(plain) if expected == tag else None
 
 
@@ -134,9 +134,9 @@ class XiaomiScaleProfile:
 	def _reading(self, payload):
 		index = 0
 		while index + 3 <= len(payload):
-			code = int.from_bytes(payload[index:index + 2], "little")
+			code = int.from_bytes(payload[index : index + 2], "little")
 			end = index + 3 + payload[index + 2]
-			body = payload[index + 3:end]
+			body = payload[index + 3 : end]
 			index = end
 			if len(body) != 9 or code not in (_OBJ_S200, _OBJ_S400):
 				continue

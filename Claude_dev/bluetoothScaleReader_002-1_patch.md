@@ -677,4 +677,3 @@ _("Sto&p")
 		self._onClosed(self)
 		self.Destroy()
 @@@ END
-

@@ -95,7 +95,11 @@ class ReadWindow(wx.Dialog):
 		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
 		self.current = helper.addLabeledControl(
 			# Translators: label of the read-only field with the reading status and value.
-			_("Stat&us:"), wx.TextCtrl, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(380, 65))
+			_("Stat&us:"),
+			wx.TextCtrl,
+			style=wx.TE_MULTILINE | wx.TE_READONLY,
+			size=(380, 65),
+		)
 		if self._heart:
 			choices = _hrMetricChoices()
 			defaultShow = list(_HR_METRIC_KEYS)
@@ -136,21 +140,30 @@ class ReadWindow(wx.Dialog):
 			self.workoutMinutes.Bind(wx.EVT_TEXT_ENTER, lambda evt: self._apply(announce=True))
 			self.workoutMinutes.Bind(wx.EVT_KILL_FOCUS, self._onLeaveField)
 
-			self.autoStopCheck = helper.addItem(wx.CheckBox(
-				# Translators: checkbox to automatically stop scanning when workout timer finishes.
-				self, label=_("Automatically stop reading when workout timer &finishes")))
+			self.autoStopCheck = helper.addItem(
+				wx.CheckBox(
+					# Translators: checkbox to automatically stop scanning when workout timer finishes.
+					self,
+					label=_("Automatically stop reading when workout timer &finishes"),
+				),
+			)
 			self.autoStopCheck.SetValue(bool(options.get("autoStopOnFinish", False)))
 			self.autoStopCheck.Bind(wx.EVT_CHECKBOX, lambda evt: self._apply())
 
-			self.intervalAlertCheck = helper.addItem(wx.CheckBox(
-				# Translators: checkbox to enable periodic beep alerts during workout.
-				self, label=_("Alert &every (minutes):")))
+			self.intervalAlertCheck = helper.addItem(
+				wx.CheckBox(
+					# Translators: checkbox to enable periodic beep alerts during workout.
+					self,
+					label=_("Alert &every (minutes):"),
+				),
+			)
 			self.intervalAlertCheck.SetValue(bool(options.get("intervalAlertEnabled", False)))
 			self.intervalAlertMinutes = helper.addLabeledControl(
 				# Translators: interval in minutes between periodic workout alerts.
 				_("Alert &interval in minutes:"),
 				wx.SpinCtrl,
-				min=1, max=120,
+				min=1,
+				max=120,
 				initial=max(1, int(options.get("intervalAlertMinutes", 1) or 1)),
 			)
 			self.intervalAlertCheck.Bind(wx.EVT_CHECKBOX, self._onIntervalOptionChanged)
@@ -165,22 +178,25 @@ class ReadWindow(wx.Dialog):
 			targetLabel = (
 				# Translators: label of the target heart rate field.
 				_("&Target heart rate in bpm (empty for none):")
-				if self._heart else
+				if self._heart
 				# Translators: label of the target temperature field.
-				_("&Target temperature in Celsius (empty for none):")
-				if self._thermometer else
+				else _("&Target temperature in Celsius (empty for none):")
+				if self._thermometer
 				# Translators: label of the target distance field.
-				_("&Target distance in millimeters (empty for none):")
-				if self._distance else
+				else _("&Target distance in millimeters (empty for none):")
+				if self._distance
 				# Translators: label of the target weight field.
-				_("&Target in grams (empty for none):")
-				if device.get("spec", {}).get("unit", "g") == "g" else
+				else _("&Target in grams (empty for none):")
+				if device.get("spec", {}).get("unit", "g") == "g"
 				# Translators: label of the target field of an imported device.
-				_("&Target (empty for none):")
+				else _("&Target (empty for none):")
 			)
 			self.target = helper.addLabeledControl(
-				targetLabel, wx.TextCtrl,
-				value=options.get("target", ""), style=wx.TE_PROCESS_ENTER)
+				targetLabel,
+				wx.TextCtrl,
+				value=options.get("target", ""),
+				style=wx.TE_PROCESS_ENTER,
+			)
 			choices = [
 				# Translators: a choice of how the reading is spoken.
 				_("Off"),
@@ -192,15 +208,15 @@ class ReadWindow(wx.Dialog):
 			speechLabel = (
 				# Translators: label of the choice of how heart rate is spoken.
 				_("&Speak interval:")
-				if self._heart else
+				if self._heart
 				# Translators: label of the choice of how the temperature is spoken.
-				_("&Speak the temperature:")
-				if self._thermometer else
+				else _("&Speak the temperature:")
+				if self._thermometer
 				# Translators: label of the choice of how the distance is spoken.
-				_("&Speak the distance:")
-				if self._distance else
+				else _("&Speak the distance:")
+				if self._distance
 				# Translators: label of the choice of how the weight is spoken.
-				_("&Speak the weight:")
+				else _("&Speak the weight:")
 			)
 			self.speech = helper.addLabeledControl(speechLabel, wx.Choice, choices=choices)
 			defaultSpeech = "5" if self._heart else "10" if self._thermometer else "change"
@@ -217,7 +233,11 @@ class ReadWindow(wx.Dialog):
 						window.Disable()
 		self.note = helper.addLabeledControl(
 			# Translators: label of an editable combo box for the note of a record.
-			_("&Note (choose or type):"), wx.ComboBox, choices=store.loadConfig()["notes"], size=(340, -1))
+			_("&Note (choose or type):"),
+			wx.ComboBox,
+			choices=store.loadConfig()["notes"],
+			size=(340, -1),
+		)
 		buttons = guiHelper.ButtonHelper(wx.HORIZONTAL)
 		# Translators: a button that saves the reading with the note.
 		buttons.addButton(self, label=_("Sa&ve")).Bind(wx.EVT_BUTTON, self._onSave)
@@ -272,15 +292,15 @@ class ReadWindow(wx.Dialog):
 		waitText = (
 			# Translators: shown before the first heart rate arrives.
 			_("Waiting for the heart rate monitor")
-			if self._heart else
+			if self._heart
 			# Translators: shown before the first temperature arrives.
-			_("Waiting for the thermometer")
-			if self._thermometer else
+			else _("Waiting for the thermometer")
+			if self._thermometer
 			# Translators: shown before the first distance arrives.
-			_("Waiting for the distance meter")
-			if self._distance else
+			else _("Waiting for the distance meter")
+			if self._distance
 			# Translators: shown before the first weight arrives.
-			_("Waiting for the scale")
+			else _("Waiting for the scale")
 		)
 		self.current.SetValue(waitText)
 		if self.again.HasFocus():
@@ -344,7 +364,13 @@ class ReadWindow(wx.Dialog):
 		self._updateGauge()
 		if announce:
 			if target:
-				unit = "bpm" if self._heart else "C" if self._thermometer else self.device.get("spec", {}).get("unit", "g")
+				unit = (
+					"bpm"
+					if self._heart
+					else "C"
+					if self._thermometer
+					else self.device.get("spec", {}).get("unit", "g")
+				)
 				# Translators: spoken after setting the target.
 				ui.message(_("Target {weight}.").format(weight=formatReading(target, unit)))
 			else:
@@ -391,6 +417,7 @@ class ReadWindow(wx.Dialog):
 		if workoutMins > 0 and not self._workoutFinished and elapsed >= workoutMins * 60:
 			self._workoutFinished = True
 			import tones
+
 			tones.beep(1200, 1200)
 			if self.autoStopCheck.GetValue():
 				# Translators: spoken when workout timer finishes and stops automatically.
@@ -406,6 +433,7 @@ class ReadWindow(wx.Dialog):
 			if currentMin > 0 and (currentMin % stepMins) == 0 and currentMin > self._lastAlertMinute:
 				self._lastAlertMinute = currentMin
 				import tones
+
 				tones.beep(1100, 320)
 
 	def _heartStats(self, reading=None):
@@ -532,7 +560,7 @@ class ReadWindow(wx.Dialog):
 		summary = _(
 			"Heart rate session ended.\n"
 			"Duration: {duration}, Average: {avg} bpm, Min: {min} bpm, Max: {max} bpm ({samples} readings).\n"
-			"Do you want to save this session?"
+			"Do you want to save this session?",
 		).format(
 			duration=_formatDuration(elapsed),
 			avg=avgVal,
@@ -541,11 +569,20 @@ class ReadWindow(wx.Dialog):
 			samples=len(self._samples),
 		)
 		# Translators: confirmation dialog after stopping a heart rate session.
-		if gui.messageBox(summary, _("Save heart rate session"), wx.YES_NO | wx.YES_DEFAULT | wx.ICON_QUESTION, self) != wx.YES:
+		if (
+			gui.messageBox(
+				summary, _("Save heart rate session"), wx.YES_NO | wx.YES_DEFAULT | wx.ICON_QUESTION, self
+			)
+			!= wx.YES
+		):
 			self._samples = []
 			return
 		defaultTitle = self.note.GetValue().strip() or time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
-		with dialogs.NoteDialog(self, f"Avg {avgVal} bpm, Min {minVal}, Max {maxVal}, Time {_formatDuration(elapsed)}", defaultTitle) as dlg:
+		with dialogs.NoteDialog(
+			self,
+			f"Avg {avgVal} bpm, Min {minVal}, Max {maxVal}, Time {_formatDuration(elapsed)}",
+			defaultTitle,
+		) as dlg:
 			if dlg.ShowModal() != wx.ID_OK:
 				self._samples = []
 				return
@@ -560,7 +597,7 @@ class ReadWindow(wx.Dialog):
 			extra = {
 				"duration": _formatDuration(elapsed),
 				"avg": str(avgVal),
-			"min": str(minVal),
+				"min": str(minVal),
 				"max": str(maxVal),
 				"samples": str(len(self._samples)),
 				"workoutFile": workoutFile,
@@ -578,8 +615,12 @@ class ReadWindow(wx.Dialog):
 		self.note.Set(store.loadConfig()["notes"])
 		self.note.SetValue(note)
 		# Translators: spoken after saving a heart rate session.
-		ui.message(_("Saved session: average {avg} bpm, duration {duration}.").format(
-			avg=avgVal, duration=_formatDurationSpoken(elapsed)))
+		ui.message(
+			_("Saved session: average {avg} bpm, duration {duration}.").format(
+				avg=avgVal,
+				duration=_formatDurationSpoken(elapsed),
+			),
+		)
 		return True
 
 	def _onSay(self, evt):

@@ -20,7 +20,9 @@ addonHandler.initTranslation()
 def _reports():
 	"""Return (path, content) of every report, newest first."""
 	found = []
-	for path in sorted(glob.glob(os.path.join(glob.escape(store.DATA_DIR), "reports", "*.json")), reverse=True):
+	for path in sorted(
+		glob.glob(os.path.join(glob.escape(store.DATA_DIR), "reports", "*.json")), reverse=True
+	):
 		try:
 			with open(path, "r", encoding="utf-8") as f:
 				found.append((path, json.load(f)))
@@ -38,8 +40,13 @@ class ImportDialog(dialogs._Dialog):
 		self._controls = {}
 		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
 		# Translators: label of the choice of the report the settings belong to.
-		self.report = helper.addLabeledControl(_("&Report:"), wx.Choice, choices=[
-			f"{content.get('name', '')} ({os.path.basename(path)})" for path, content in self._reports])
+		self.report = helper.addLabeledControl(
+			_("&Report:"),
+			wx.Choice,
+			choices=[
+				f"{content.get('name', '')} ({os.path.basename(path)})" for path, content in self._reports
+			],
+		)
 		if self._reports:
 			self.report.SetSelection(0)
 		# Translators: a button that fills all fields from the answer on the clipboard.
@@ -110,8 +117,11 @@ class ImportDialog(dialogs._Dialog):
 			return
 		self._controls[missing[0]].SetFocus()
 		# Translators: spoken after pasting an answer. {names} are names of fields.
-		ui.message(_("Not found in the answer: {names}").format(
-			names=", ".join(custom.HEADINGS[field] for field in missing)))
+		ui.message(
+			_("Not found in the answer: {names}").format(
+				names=", ".join(custom.HEADINGS[field] for field in missing),
+			),
+		)
 
 	def _error(self, text, control):
 		gui.messageBox(text, self.GetTitle(), wx.OK | wx.ICON_ERROR, self)
@@ -141,9 +151,13 @@ class ImportDialog(dialogs._Dialog):
 			values = profile.decodeSample(sample)
 			total += len(values)
 			# Translators: one measurement of the report decoded with the imported settings.
-			lines.append(_("Measurement {number}, you wrote: {measured}. Read: {values}").format(
-				number=number, measured=sample.get("measured") or "-",
-				values=", ".join(f"{value:g} {spec['unit']}" for value in values[:5]) or "-"))
+			lines.append(
+				_("Measurement {number}, you wrote: {measured}. Read: {values}").format(
+					number=number,
+					measured=sample.get("measured") or "-",
+					values=", ".join(f"{value:g} {spec['unit']}" for value in values[:5]) or "-",
+				),
+			)
 		if not total:
 			# Translators: an error.
 			self._error(_("These settings read no value from the report."), self._controls["source"])
@@ -153,7 +167,10 @@ class ImportDialog(dialogs._Dialog):
 		if gui.messageBox(question, self.GetTitle(), wx.YES_NO | wx.NO_DEFAULT, self) != wx.YES:
 			return
 		self.device = {
-			"address": content["address"], "name": name,
-			"profile": custom.PROFILE_ID, "kind": profile.kind, "spec": spec,
+			"address": content["address"],
+			"name": name,
+			"profile": custom.PROFILE_ID,
+			"kind": profile.kind,
+			"spec": spec,
 		}
 		self.EndModal(wx.ID_OK)

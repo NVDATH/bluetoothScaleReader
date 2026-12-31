@@ -76,4 +76,3 @@
 
 	def _crossed(self, number, temperature, target):
 @@@ END
-

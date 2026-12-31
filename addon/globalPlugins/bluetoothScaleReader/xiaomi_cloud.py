@@ -46,21 +46,25 @@ def qr_start():
 	opener, _jar = _opener()
 	with opener.open(f"{_ACCOUNT}/pass/serviceLogin?sid={_SID}&_json=true", timeout=20) as resp:
 		first = _json(resp.read())
-	query = urllib.parse.urlencode({
-		"_qrsize": "240",
-		"qs": first.get("qs") or urllib.parse.quote(f"?sid={_SID}", safe=""),
-		"callback": first.get("callback") or "https://sts.api.io.mi.com/sts",
-		"_hasLogo": "false",
-		"sid": _SID,
-		"serviceParam": first.get("serviceParam") or "",
-		"_locale": "en_US",
-		"_dc": str(int(time.time() * 1000)),
-	})
+	query = urllib.parse.urlencode(
+		{
+			"_qrsize": "240",
+			"qs": first.get("qs") or urllib.parse.quote(f"?sid={_SID}", safe=""),
+			"callback": first.get("callback") or "https://sts.api.io.mi.com/sts",
+			"_hasLogo": "false",
+			"sid": _SID,
+			"serviceParam": first.get("serviceParam") or "",
+			"_locale": "en_US",
+			"_dc": str(int(time.time() * 1000)),
+		}
+	)
 	with opener.open(f"{_ACCOUNT}/longPolling/loginUrl?{query}", timeout=20) as resp:
 		data = _json(resp.read())
 	if not data.get("loginUrl") or not data.get("lp"):
 		# Translators: An error. {reason} comes from the Xiaomi server.
-		raise CloudError(_("Xiaomi did not start a sign-in: {reason}").format(reason=data.get("desc") or data.get("code")))
+		raise CloudError(
+			_("Xiaomi did not start a sign-in: {reason}").format(reason=data.get("desc") or data.get("code"))
+		)
 	return opener, data["loginUrl"], data["lp"]
 
 
@@ -103,22 +107,50 @@ class Session:
 		self.userId = userId
 		self._opener, jar = _opener()
 		for domain, dot in ((".xiaomi.com", True), ("account.xiaomi.com", False)):
-			for name, value in (("userId", userId), ("passToken", passToken), ("deviceId", "wb_nvda_xiaomihome")):
-				jar.set_cookie(http.cookiejar.Cookie(
-					0, name, value, None, False, domain, True, dot, "/", True, True,
-					None, True, None, None, {}, False))
+			for name, value in (
+				("userId", userId),
+				("passToken", passToken),
+				("deviceId", "wb_nvda_xiaomihome"),
+			):
+				jar.set_cookie(
+					http.cookiejar.Cookie(
+						0,
+						name,
+						value,
+						None,
+						False,
+						domain,
+						True,
+						dot,
+						"/",
+						True,
+						True,
+						None,
+						True,
+						None,
+						None,
+						{},
+						False,
+					),
+				)
 		with self._opener.open(f"{_ACCOUNT}/pass/serviceLogin?sid={_SID}&_json=true", timeout=20) as resp:
 			data = _json(resp.read())
 		if not data.get("location") or not data.get("ssecurity"):
 			# Translators: An error.
 			raise SignInExpired(_("The saved sign-in has expired."))
 		self._security = data["ssecurity"]
-		sign = base64.b64encode(hashlib.sha1(f"nonce={data['nonce']}&{self._security}".encode()).digest()).decode()
+		sign = base64.b64encode(
+			hashlib.sha1(f"nonce={data['nonce']}&{self._security}".encode()).digest()
+		).decode()
 		sep = "&" if "?" in data["location"] else "?"
-		with self._opener.open(f"{data['location']}{sep}clientSign={urllib.parse.quote(sign, safe='')}", timeout=20):
+		with self._opener.open(
+			f"{data['location']}{sep}clientSign={urllib.parse.quote(sign, safe='')}", timeout=20
+		):
 			pass
 		self._token = next(
-			(c.value for c in jar if c.name == "serviceToken" and c.value not in (_SID, "EXPIRED")), None)
+			(c.value for c in jar if c.name == "serviceToken" and c.value not in (_SID, "EXPIRED")),
+			None,
+		)
 		if not self._token:
 			# Translators: An error.
 			raise CloudError(_("Xiaomi did not give a session token."))
@@ -126,10 +158,13 @@ class Session:
 	def call(self, region: str, path: str, payload: dict, headers: dict = None) -> dict:
 		nonce = base64.b64encode(os.urandom(8) + struct.pack(">I", int(time.time() // 60))).decode("ascii")
 		key = base64.b64encode(
-			hashlib.sha256(base64.b64decode(self._security) + base64.b64decode(nonce)).digest()).decode("ascii")
+			hashlib.sha256(base64.b64decode(self._security) + base64.b64decode(nonce)).digest(),
+		).decode("ascii")
 		params = {"data": json.dumps(payload, separators=(",", ":"))}
 		params["rc4_hash__"] = _signature(path, key, params)
-		params = {k: base64.b64encode(_rc4(key, v.encode("utf-8"))).decode("ascii") for k, v in params.items()}
+		params = {
+			k: base64.b64encode(_rc4(key, v.encode("utf-8"))).decode("ascii") for k, v in params.items()
+		}
 		params["signature"] = _signature(path, key, params)
 		params["ssecurity"] = self._security
 		params["_nonce"] = nonce
@@ -157,7 +192,9 @@ class Session:
 		found, errors = {}, []
 		for region in REGIONS:
 			try:
-				reply = self.call(region, "/home/device_list", {"getVirtualModel": False, "getHuamiDevices": 0})
+				reply = self.call(
+					region, "/home/device_list", {"getVirtualModel": False, "getHuamiDevices": 0}
+				)
 				for item in (reply.get("result") or {}).get("list") or []:
 					item["region"] = region
 					found.setdefault(str(item.get("did")), item)
@@ -179,6 +216,7 @@ def is_scale(item: dict) -> bool:
 
 
 # The sign-in is kept encrypted for this Windows user (DPAPI).
+
 
 class _Blob(ctypes.Structure):
 	_fields_ = [("size", ctypes.c_uint32), ("data", ctypes.POINTER(ctypes.c_char))]

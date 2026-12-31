@@ -153,4 +153,3 @@ Stable value: <hexadecimal, or NONE>
 @@@ NEW
 				f.write(diagnostics.NOTICE + self._firstPart + "\n" + diagnostics.formatSamples(self._samples))
 @@@ END
-

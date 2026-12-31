@@ -113,8 +113,12 @@ class DetailsDialog(wx.Dialog):
 		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
 		text = helper.addLabeledControl(
 			# Translators: label of the read-only field with all values of one record.
-			_("&Values:"), wx.TextCtrl, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(380, 260),
-			value="\n".join([f"{record['date']} {record['time']}"] + detailLines(record)))
+			_("&Values:"),
+			wx.TextCtrl,
+			style=wx.TE_MULTILINE | wx.TE_READONLY,
+			size=(380, 260),
+			value="\n".join([f"{record['date']} {record['time']}"] + detailLines(record)),
+		)
 		close = helper.addItem(wx.Button(self, wx.ID_CLOSE, label=_close()))
 		close.Bind(wx.EVT_BUTTON, lambda evt: self.EndModal(wx.ID_CLOSE))
 		self.SetEscapeId(wx.ID_CLOSE)
@@ -185,7 +189,8 @@ class AddDeviceDialog(_Dialog):
 		self.device = None
 		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
 		self.list = makeList(
-			self, helper,
+			self,
+			helper,
 			# Translators: label of the list of scales found while searching.
 			_("&Devices found (turn the device on and use it):"),
 			(
@@ -205,7 +210,9 @@ class AddDeviceDialog(_Dialog):
 		self.again = helper.addItem(wx.Button(self, label=_("Search a&gain")))
 		self.again.Bind(wx.EVT_BUTTON, lambda evt: self._startSearch())
 		# Translators: a button that sets up a device from the answer of an AI about a report.
-		helper.addItem(wx.Button(self, label=_("&Import device settings..."))).Bind(wx.EVT_BUTTON, self._onImport)
+		helper.addItem(wx.Button(self, label=_("&Import device settings..."))).Bind(
+			wx.EVT_BUTTON, self._onImport
+		)
 		# Translators: label of the field for the name the user gives to a scale.
 		self.name = helper.addLabeledControl(_("&Name:"), wx.TextCtrl)
 		self.list.Bind(wx.EVT_LIST_ITEM_SELECTED, self._onSelect)
@@ -226,6 +233,7 @@ class AddDeviceDialog(_Dialog):
 
 	def _onImport(self, evt):
 		from .importDialog import ImportDialog
+
 		with ImportDialog(self) as dialog:
 			if dialog.ShowModal() != wx.ID_OK:
 				return
@@ -289,7 +297,9 @@ class AddDeviceDialog(_Dialog):
 		name = self.name.GetValue().strip()
 		if not 0 <= index < len(self._found) or not name:
 			# Translators: an error in the Add scale dialog.
-			gui.messageBox(_("Choose a device and enter a name."), _("Add device"), wx.OK | wx.ICON_ERROR, self)
+			gui.messageBox(
+				_("Choose a device and enter a name."), _("Add device"), wx.OK | wx.ICON_ERROR, self
+			)
 			return
 		self._stopScan()
 		address, profile, _label = self._found[index]
@@ -311,22 +321,35 @@ class UserDialog(_Dialog):
 		self.name = helper.addLabeledControl(_("&Name:"), wx.TextCtrl, value=user.get("name", ""))
 		self.number = helper.addLabeledControl(
 			# Translators: label of the choice of the number the scale gives to this person.
-			_("Scale &user number (as in Xiaomi Home):"), wx.Choice, choices=list(numbers))
+			_("Scale &user number (as in Xiaomi Home):"),
+			wx.Choice,
+			choices=list(numbers),
+		)
 		number = user.get("number")
 		self.number.SetSelection(numbers.index(number) if number in numbers else 0)
 		self.height = helper.addLabeledControl(
 			# Translators: label of a field.
-			_("&Height in centimeters:"), wx.TextCtrl, value=str(user.get("height", "")))
+			_("&Height in centimeters:"),
+			wx.TextCtrl,
+			value=str(user.get("height", "")),
+		)
 		self.birth = helper.addLabeledControl(
 			# Translators: label of a field. The year is in the Christian era, for example 1990-12-31.
-			_("&Birth date (year-month-day):"), wx.TextCtrl, value=user.get("birth", ""))
+			_("&Birth date (year-month-day):"),
+			wx.TextCtrl,
+			value=user.get("birth", ""),
+		)
 		# Translators: a choice of sex, used by the body composition formulas.
-		self.sex = helper.addLabeledControl(_("&Sex:"), wx.Choice, choices=[
-			# Translators: a sex.
-			_("Male"),
-			# Translators: a sex.
-			_("Female"),
-		])
+		self.sex = helper.addLabeledControl(
+			_("&Sex:"),
+			wx.Choice,
+			choices=[
+				# Translators: a sex.
+				_("Male"),
+				# Translators: a sex.
+				_("Female"),
+			],
+		)
 		self.sex.SetSelection(1 if user.get("sex") == body.Gender.FEMALE else 0)
 		self._finish(helper, wx.OK | wx.CANCEL)
 		self.Bind(wx.EVT_BUTTON, self._onOk, id=wx.ID_OK)
@@ -342,15 +365,22 @@ class UserDialog(_Dialog):
 			centimeters = years = 0
 		if not name or not 90 <= centimeters <= 250 or not 6 <= years <= 100:
 			# Translators: an error in the User dialog.
-			gui.messageBox(_("Enter a name, a height from 90 to 250 and a birth date such as 1990-12-31."),
-				self.GetTitle(), wx.OK | wx.ICON_ERROR, self)
+			gui.messageBox(
+				_("Enter a name, a height from 90 to 250 and a birth date such as 1990-12-31."),
+				self.GetTitle(),
+				wx.OK | wx.ICON_ERROR,
+				self,
+			)
 			return
-		self.result = self._numbers[self.number.GetSelection()], {
-			"name": name,
-			"height": centimeters,
-			"birth": birth,
-			"sex": body.Gender.FEMALE if self.sex.GetSelection() == 1 else body.Gender.MALE,
-		}
+		self.result = (
+			self._numbers[self.number.GetSelection()],
+			{
+				"name": name,
+				"height": centimeters,
+				"birth": birth,
+				"sex": body.Gender.FEMALE if self.sex.GetSelection() == 1 else body.Gender.MALE,
+			},
+		)
 		self.EndModal(wx.ID_OK)
 
 
@@ -364,7 +394,8 @@ class UsersDialog(_Dialog):
 		self._shown = []
 		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
 		self.list = makeList(
-			self, helper,
+			self,
+			helper,
 			# Translators: label of the list of users of a scale.
 			_("&Users:"),
 			(
@@ -396,8 +427,11 @@ class UsersDialog(_Dialog):
 		self._shown = sorted(self.users)
 		if not self._shown and self.list.HasFocus():
 			self.add.SetFocus()
-		fillList(self.list, [(self.users[n].get("name", ""), n) for n in self._shown],
-			self._shown.index(number) if number in self._shown else 0)
+		fillList(
+			self.list,
+			[(self.users[n].get("name", ""), n) for n in self._shown],
+			self._shown.index(number) if number in self._shown else 0,
+		)
 		self._update()
 
 	def _number(self):
@@ -472,7 +506,8 @@ class NoteManagerDialog(_Dialog):
 		super().__init__(parent, title=_("Note manager"))
 		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
 		self.list = makeList(
-			self, helper,
+			self,
+			helper,
 			# Translators: label of the list of saved notes.
 			_("&Saved notes:"),
 			(
@@ -553,6 +588,3 @@ class NoteManagerDialog(_Dialog):
 		notes = list(self._notes)
 		del notes[index]
 		self._save(notes, index)
-
-
-

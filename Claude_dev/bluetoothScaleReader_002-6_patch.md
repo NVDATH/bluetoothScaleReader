@@ -499,4 +499,3 @@ class HistoryDialog(_Dialog):
 
 	def _onDetails(self, evt):
 @@@ END
-

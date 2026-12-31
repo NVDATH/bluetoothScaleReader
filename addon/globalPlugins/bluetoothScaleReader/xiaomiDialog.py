@@ -32,7 +32,8 @@ class XiaomiScaleDialog(dialogs._Dialog):
 		self._busy = False
 		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
 		self.list = dialogs.makeList(
-			self, helper,
+			self,
+			helper,
 			# Translators: label of the list of scales of the Xiaomi account.
 			_("Sc&ales in the account:"),
 			(
@@ -101,8 +102,6 @@ class XiaomiScaleDialog(dialogs._Dialog):
 			if items is not None:
 				wx.CallAfter(self._onFetched, items)
 
-
-
 	def _signIn(self):
 		"""Return a cloud session, or None when the dialog was closed."""
 		path = _accountPath()
@@ -162,10 +161,10 @@ class XiaomiScaleDialog(dialogs._Dialog):
 		self._items = items
 		# Translators: spoken after the list of scales was fetched.
 		ui.message(_("Scales found: {count}").format(count=len(items)))
-		dialogs.fillList(self.list, [
-			(str(d.get("name", "")), str(d.get("model", "")), str(d.get("mac", "")).upper())
-			for d in items
-		])
+		dialogs.fillList(
+			self.list,
+			[(str(d.get("name", "")), str(d.get("model", "")), str(d.get("mac", "")).upper()) for d in items],
+		)
 		if items:
 			self.list.SetFocus()
 
@@ -198,8 +197,12 @@ class XiaomiScaleDialog(dialogs._Dialog):
 		key = self.key.GetValue().strip().lower()
 		if not name or not re.fullmatch(r"[0-9A-F]{12}", digits) or not re.fullmatch(r"[0-9a-f]{32}", key):
 			# Translators: an error in the Add Xiaomi scale dialog.
-			gui.messageBox(_("Enter a name, a Bluetooth address and a bindkey of 32 characters."),
-				self.GetTitle(), wx.OK | wx.ICON_ERROR, self)
+			gui.messageBox(
+				_("Enter a name, a Bluetooth address and a bindkey of 32 characters."),
+				self.GetTitle(),
+				wx.OK | wx.ICON_ERROR,
+				self,
+			)
 			return
 		try:
 			protected = store.protect(key)
@@ -209,7 +212,7 @@ class XiaomiScaleDialog(dialogs._Dialog):
 			return
 		self._closed = True
 		self.device = {
-			"address": ":".join(digits[i:i + 2] for i in range(0, 12, 2)),
+			"address": ":".join(digits[i : i + 2] for i in range(0, 12, 2)),
 			"name": name,
 			"profile": xiaomi.PROFILE_ID,
 			"kind": KIND_BODY,

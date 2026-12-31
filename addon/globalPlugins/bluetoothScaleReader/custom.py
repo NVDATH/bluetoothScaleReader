@@ -10,8 +10,12 @@ NOTIFY_KEY = "notify"
 SOURCES = ("manufacturer", "service", "notification")
 ORDERS = ("little", "big")
 _KINDS = {
-	"g": KIND_KITCHEN, "kg": KIND_BODY, "lb": KIND_BODY,
-	"C": KIND_THERMOMETER, "bpm": KIND_HEART, "mm": KIND_DISTANCE,
+	"g": KIND_KITCHEN,
+	"kg": KIND_BODY,
+	"lb": KIND_BODY,
+	"C": KIND_THERMOMETER,
+	"bpm": KIND_HEART,
+	"mm": KIND_DISTANCE,
 }
 UNITS = tuple(_KINDS)
 # field: heading of the answer that the report asks an AI for
@@ -31,7 +35,6 @@ HEADINGS = {
 	"stableValue": "Stable value",
 }
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
-
 
 
 class FieldError(ValueError):
@@ -84,6 +87,7 @@ def parseAnswer(text):
 
 def validate(raw):
 	"""Turn the texts of the fields into settings, or raise FieldError."""
+
 	def number(field, kind, low, high):
 		try:
 			value = kind(raw.get(field, "").strip())
@@ -151,7 +155,7 @@ class CustomProfile:
 			return None
 		data = bytes(data)
 		start = spec["position"]
-		raw = int.from_bytes(data[start:start + spec["bytes"]], spec["order"], signed=spec["signed"])
+		raw = int.from_bytes(data[start : start + spec["bytes"]], spec["order"], signed=spec["signed"])
 		value = round(raw / spec["divide"] + spec["add"], 3)
 		stable = True
 		if spec["stablePosition"] is not None:
@@ -167,13 +171,19 @@ class CustomProfile:
 		"""The distinct values found in one measurement of a report."""
 		found = []
 		if self.notifies:
-			inputs = [({}, {NOTIFY_KEY: bytes.fromhex(data)})
-				for uuid, data in sample["notifications"] if uuid.lower() == self.characteristic]
+			inputs = [
+				({}, {NOTIFY_KEY: bytes.fromhex(data)})
+				for uuid, data in sample["notifications"]
+				if uuid.lower() == self.characteristic
+			]
 		else:
-			inputs = [(
-				{int(key): bytes.fromhex(value) for key, value in packet["m"].items()},
-				{key.lower(): bytes.fromhex(value) for key, value in packet["s"].items()},
-			) for packet in sample["packets"]]
+			inputs = [
+				(
+					{int(key): bytes.fromhex(value) for key, value in packet["m"].items()},
+					{key.lower(): bytes.fromhex(value) for key, value in packet["s"].items()},
+				)
+				for packet in sample["packets"]
+			]
 		for manufacturerData, serviceData in inputs:
 			reading = self.decode(manufacturerData, serviceData)
 			if reading is not None and reading.stable and reading.value not in found:

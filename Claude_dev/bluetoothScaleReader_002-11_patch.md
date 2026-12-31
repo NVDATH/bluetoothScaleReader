@@ -122,4 +122,3 @@ async def _tryAll(lines, result):
 				return
 		await asyncio.sleep(2)
 @@@ END
-

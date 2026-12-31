@@ -15,11 +15,48 @@ WORKOUTS_DIR = os.path.join(DATA_DIR, "workouts")
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 HISTORY_PATH = os.path.join(DATA_DIR, "history.csv")
 ACCOUNT_PATH = os.path.join(DATA_DIR, "xiaomiAccount.bin")
-FIELDS = ("date", "time", "device", "kind", "value", "unit", "duration", "avg", "min", "max", "samples", "workoutFile", "note",
-	"user", "heartRate", "impedance50", "impedance250", "bmi", "bodyFat", "fatMass", "leanMass",
-	"muscleMass", "muscle", "skeletalMuscle", "waterMass", "water", "proteinMass", "protein",
-	"bone", "bonePercent", "visceralFat", "bmr", "bodyAge", "userName",
-	"bodyScore", "waistHip", "standardWeight", "weightControl", "fatControl", "cloudId")
+FIELDS = (
+	"date",
+	"time",
+	"device",
+	"kind",
+	"value",
+	"unit",
+	"duration",
+	"avg",
+	"min",
+	"max",
+	"samples",
+	"workoutFile",
+	"note",
+	"user",
+	"heartRate",
+	"impedance50",
+	"impedance250",
+	"bmi",
+	"bodyFat",
+	"fatMass",
+	"leanMass",
+	"muscleMass",
+	"muscle",
+	"skeletalMuscle",
+	"waterMass",
+	"water",
+	"proteinMass",
+	"protein",
+	"bone",
+	"bonePercent",
+	"visceralFat",
+	"bmr",
+	"bodyAge",
+	"userName",
+	"bodyScore",
+	"waistHip",
+	"standardWeight",
+	"weightControl",
+	"fatControl",
+	"cloudId",
+)
 
 
 def _replace(path, writer, **openArgs):
@@ -59,12 +96,14 @@ def saveConfig(config):
 def protect(text):
 	"""Encrypt for the current Windows user."""
 	from .xiaomi_cloud import _dpapi
+
 	return base64.b64encode(_dpapi(text.encode("utf-8"), True)).decode("ascii")
 
 
 def unprotect(text):
 	"""Return the text, or "" when this Windows user cannot read it."""
 	from .xiaomi_cloud import _dpapi
+
 	try:
 		return _dpapi(base64.b64decode(text), False).decode("utf-8")
 	except (OSError, ValueError):
@@ -175,7 +214,11 @@ def _formatElapsed(seconds):
 
 def _localOffsetLabel(epochSec=None):
 	localTm = time.localtime(epochSec)
-	offsetSec = localTm.tm_gmtoff if hasattr(localTm, "tm_gmtoff") else (-time.altzone if time.daylight and localTm.tm_isdst else -time.timezone)
+	offsetSec = (
+		localTm.tm_gmtoff
+		if hasattr(localTm, "tm_gmtoff")
+		else (-time.altzone if time.daylight and localTm.tm_isdst else -time.timezone)
+	)
 	sign = "+" if offsetSec >= 0 else "-"
 	hours, rem = divmod(abs(int(offsetSec)), 3600)
 	minutes = rem // 60
@@ -209,11 +252,13 @@ def saveWorkoutLog(samples, startEpoch=None):
 			secInt = max(0, int(round(elapsedSec)))
 			pointEpoch = startEpoch + elapsedSec
 			isoUtc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(pointEpoch))
-			writer.writerow({
-				timeCol: isoUtc,
-				"elapsed": _formatElapsed(secInt),
-				"bpm": int(round(bpm)),
-			})
+			writer.writerow(
+				{
+					timeCol: isoUtc,
+					"elapsed": _formatElapsed(secInt),
+					"bpm": int(round(bpm)),
+				}
+			)
 
 	_replace(fullPath, write, encoding="utf-8-sig", newline="")
 	return filename

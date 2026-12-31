@@ -142,7 +142,7 @@ class IbbqProfile:
 			return None
 		probes = []
 		for start in (8, 10):
-			raw = int.from_bytes(data[start:start + 2], "little", signed=True)
+			raw = int.from_bytes(data[start : start + 2], "little", signed=True)
 			valid = raw not in self._UNPLUGGED and -400 <= raw <= 3000
 			probes.append(raw / 10 if valid else None)
 		connected = [t for t in probes if t is not None]
@@ -190,7 +190,10 @@ class MileseeyM130Profile:
 	SERVICE_UUID = "0000ffb0-0000-1000-8000-00805f9b34fb"
 	characteristic = "0000ffb2-0000-1000-8000-00805f9b34fb"
 	_COMPANY = 0x00B4
-	_TEXT = re.compile(r"([+-]?\d+(?:\.\d+)?)\s*(m2|m\u00b2|ft2|ft\u00b2|sq\.ft|m3|m\u00b3|ft3|cu\.ft|mm|m|ft|in)", re.IGNORECASE)
+	_TEXT = re.compile(
+		r"([+-]?\d+(?:\.\d+)?)\s*(m2|m\u00b2|ft2|ft\u00b2|sq\.ft|m3|m\u00b3|ft3|cu\.ft|mm|m|ft|in)",
+		re.IGNORECASE,
+	)
 	_UNITS = {"m\u00b2": "m2", "ft\u00b2": "ft2", "sq.ft": "ft2", "m\u00b3": "m3", "cu.ft": "ft3"}
 
 	def matches(self, address, manufacturerData):
@@ -204,16 +207,26 @@ class MileseeyM130Profile:
 			if match is None:
 				return None
 			unit = match.group(2).lower()
-			return Reading(float(match.group(1)), self._UNITS.get(unit, unit), True, measurementId=bytes(data).hex())
+			return Reading(
+				float(match.group(1)), self._UNITS.get(unit, unit), True, measurementId=bytes(data).hex()
+			)
 		advertised = manufacturerData.get(self._COMPANY)
 		if advertised is not None and len(advertised) == 6 and self.SERVICE_UUID in serviceUuids:
 			return Reading(0.0, "m", False)
 		return None
 
 
-PROFILES = {p.profileId: p for p in (
-	MiScaleProfile(), ReflexProfile(), HeartRateProfile(), IbbqProfile(), HealthThermometerProfile(),
-	MileseeyM130Profile())}
+PROFILES = {
+	p.profileId: p
+	for p in (
+		MiScaleProfile(),
+		ReflexProfile(),
+		HeartRateProfile(),
+		IbbqProfile(),
+		HealthThermometerProfile(),
+		MileseeyM130Profile(),
+	)
+}
 
 
 # Profiles that were checked with a real device. Add to this after a successful test.

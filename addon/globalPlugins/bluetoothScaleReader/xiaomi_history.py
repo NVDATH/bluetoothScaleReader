@@ -16,10 +16,25 @@ _SAME_SECONDS = 180
 _SAME_KILOGRAMS = 0.15
 # cloud field: history field. Zero means not measured.
 _FIELDS = {
-	"bmi": "bmi", "bfp": "bodyFat", "bfm": "fatMass", "ffm": "leanMass", "slm": "muscleMass",
-	"slp": "muscle", "smm": "skeletalMuscle", "bwm": "waterMass", "bwp": "water", "pm": "proteinMass",
-	"pp": "protein", "bmc": "bone", "bmcp": "bonePercent", "vfl": "visceralFat", "bmr": "bmr",
-	"ma": "bodyAge", "sbc": "bodyScore", "whr": "waistHip", "swt": "standardWeight",
+	"bmi": "bmi",
+	"bfp": "bodyFat",
+	"bfm": "fatMass",
+	"ffm": "leanMass",
+	"slm": "muscleMass",
+	"slp": "muscle",
+	"smm": "skeletalMuscle",
+	"bwm": "waterMass",
+	"bwp": "water",
+	"pm": "proteinMass",
+	"pp": "protein",
+	"bmc": "bone",
+	"bmcp": "bonePercent",
+	"vfl": "visceralFat",
+	"bmr": "bmr",
+	"ma": "bodyAge",
+	"sbc": "bodyScore",
+	"whr": "waistHip",
+	"swt": "standardWeight",
 	"heartRate": "heartRate",
 }
 
@@ -27,12 +42,21 @@ _FIELDS = {
 def _request(session, region, model, before):
 	if region == "cn":
 		path = "/eco/scale/getData"
-		payload = {"param": {"endTime": 1, "beginTime": before}, "model": model, "uid": int(session.userId), "did": 0}
+		payload = {
+			"param": {"endTime": 1, "beginTime": before},
+			"model": model,
+			"uid": int(session.userId),
+			"did": 0,
+		}
 	else:
 		path = "/eco/common/scale/getUserDataByPage"
 		payload = {
-			"endTime": 1, "beginTime": before, "model": model,
-			"uid": session.userId, "did": 0, "accountId": 0,
+			"endTime": 1,
+			"beginTime": before,
+			"model": model,
+			"uid": session.userId,
+			"did": 0,
+			"accountId": 0,
 		}
 	reply = session.call(region, path, payload, {"MIOT-REQUEST-MODEL": model})
 	if reply.get("code") != 0 or not isinstance(reply.get("result"), list):
@@ -117,7 +141,9 @@ def parse(row, deviceName, users):
 
 def fetch(session, devices):
 	"""devices is [(name, address, users)]. Return the records of those users."""
-	scales = [d for d in session.devices() if xiaomi_cloud.is_scale(d) or str(d.get("did", "")).startswith("blt.")]
+	scales = [
+		d for d in session.devices() if xiaomi_cloud.is_scale(d) or str(d.get("did", "")).startswith("blt.")
+	]
 	found, cache = {}, {}
 	for name, address, users in devices:
 		matches = [d for d in scales if str(d.get("mac", "")).upper() == address]

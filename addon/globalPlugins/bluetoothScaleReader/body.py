@@ -85,7 +85,11 @@ def _round_01(x: float) -> float:
 
 
 def _regression(
-	k: tuple[float, ...], h: float, w: float, z50: float, z250: float
+	k: tuple[float, ...],
+	h: float,
+	w: float,
+	z50: float,
+	z250: float,
 ) -> float:
 	return (
 		k[0] * h
@@ -151,7 +155,9 @@ _BODY_AGE_COEFFS_YOUTH = (-1.0136192, 0.107155831, 0.277336024, -0.0349702346)
 def body_fat(gender: Gender, h: float, w: float, age: float, z50: float) -> float:
 	c = _BODY_FAT_COEFFS[gender]
 	return _clamp(
-		100.0 * (c[0] * h + c[1] * w + c[2] * age + c[3] * z50 + c[4]) / w, 3.0, 55.0
+		100.0 * (c[0] * h + c[1] * w + c[2] * age + c[3] * z50 + c[4]) / w,
+		3.0,
+		55.0,
 	)
 
 
@@ -161,12 +167,17 @@ def lean_body_mass(gender: Gender, h: float, w: float, age: float, z50: float) -
 
 
 def _water_protein(
-	gender: Gender, h: float, w: float, age: float, z50: float, z250: float
+	gender: Gender,
+	h: float,
+	w: float,
+	age: float,
+	z50: float,
+	z250: float,
 ) -> tuple[float, float]:
 	lbm = _round_01(lean_body_mass(gender, h, w, age, z50))
 	solids = _round_01(_regression(_SOLIDS, h, w, z50, z250))
 	water = _round_01(
-		_round_01(_regression(_WATER, h, w, z50, z250)) + (3.0 * w) / 100.0
+		_round_01(_regression(_WATER, h, w, z50, z250)) + (3.0 * w) / 100.0,
 	)
 	water = _round_01(_clamp(_round_01(water / w * 100.0), 20.0, 85.0) * w / 100.0)
 	protein_pct = (lbm - solids - water) / w * 100.0
@@ -175,14 +186,24 @@ def _water_protein(
 
 
 def water_mass(
-	gender: Gender, h: float, w: float, age: float, z50: float, z250: float
+	gender: Gender,
+	h: float,
+	w: float,
+	age: float,
+	z50: float,
+	z250: float,
 ) -> float:
 	water, _ = _water_protein(gender, h, w, age, z50, z250)
 	return water
 
 
 def water_percentage(
-	gender: Gender, h: float, w: float, age: float, z50: float, z250: float
+	gender: Gender,
+	h: float,
+	w: float,
+	age: float,
+	z50: float,
+	z250: float,
 ) -> float:
 	water, _ = _water_protein(gender, h, w, age, z50, z250)
 	return _round_01(water) / w * 100.0
@@ -198,21 +219,36 @@ def _bone_stored(h: float, w: float, z50: float, z250: float) -> float:
 
 
 def protein_percentage(
-	gender: Gender, h: float, w: float, age: float, z50: float, z250: float
+	gender: Gender,
+	h: float,
+	w: float,
+	age: float,
+	z50: float,
+	z250: float,
 ) -> float:
 	_, protein_pct = _water_protein(gender, h, w, age, z50, z250)
 	return protein_pct
 
 
 def muscle_mass(
-	gender: Gender, h: float, w: float, age: float, z50: float, z250: float
+	gender: Gender,
+	h: float,
+	w: float,
+	age: float,
+	z50: float,
+	z250: float,
 ) -> float:
 	muscle = lean_body_mass(gender, h, w, age, z50) - _bone_stored(h, w, z50, z250)
 	return _clamp(muscle, 7.0, 141.5)
 
 
 def skeletal_muscle_mass(
-	gender: Gender, h: float, w: float, age: float, z50: float, z250: float
+	gender: Gender,
+	h: float,
+	w: float,
+	age: float,
+	z50: float,
+	z250: float,
 ) -> float:
 	smm = _regression(_SKELETAL_MUSCLE, h, w, z50, z250)
 	muscle = _round_01(muscle_mass(gender, h, w, age, z50, z250))
@@ -224,14 +260,23 @@ def visceral_fat(h: float, w: float, z50: float, z250: float) -> float:
 
 
 def basal_metabolism(
-	gender: Gender, h: float, w: float, age: float, z50: float
+	gender: Gender,
+	h: float,
+	w: float,
+	age: float,
+	z50: float,
 ) -> float:
 	lbm = _round_01(lean_body_mass(gender, h, w, age, z50))
 	return float(_clamp(21.6 * lbm + 370.0, 400.0, 3500.0))
 
 
 def metabolic_age(
-	gender: Gender, h: float, w: float, age: float, z50: float, z250: float
+	gender: Gender,
+	h: float,
+	w: float,
+	age: float,
+	z50: float,
+	z250: float,
 ) -> float:
 	age_int = int(age)
 	band = min(max(age_int, 6), 18) - 6

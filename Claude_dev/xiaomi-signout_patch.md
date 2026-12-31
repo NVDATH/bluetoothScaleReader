@@ -27,4 +27,3 @@
 		self._setBusy(False)
 		# Translators: spoken after the saved sign-in was removed.
 @@@ END
-

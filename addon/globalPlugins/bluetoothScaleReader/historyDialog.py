@@ -87,7 +87,9 @@ def _summary(records):
 			parts.append(f"{name}: {average}")
 		elif kind == KIND_THERMOMETER:
 			# Translators: the highest temperature of a period.
-			parts.append(_("{name}: highest {value}").format(name=name, value=formatReading(max(values), unit)))
+			parts.append(
+				_("{name}: highest {value}").format(name=name, value=formatReading(max(values), unit))
+			)
 		elif kind == KIND_KITCHEN:
 			# Translators: the number of weighings of one kitchen scale in a period.
 			parts.append(_("{name}: {count} weighings").format(name=name, count=len(values)))
@@ -135,7 +137,8 @@ class HistoryDialog(dialogs._Dialog):
 		self.userChoice.Bind(wx.EVT_CHOICE, lambda evt: self._fill(focus=False))
 		self._fillUsers()
 		self.list = dialogs.makeList(
-			self, helper,
+			self,
+			helper,
 			# Translators: label of the history list.
 			_("&Records, newest first:"),
 			(
@@ -192,10 +195,13 @@ class HistoryDialog(dialogs._Dialog):
 		mode = self._filterChoices[max(0, self.filterChoice.GetSelection())]
 		person = self.userChoice.GetStringSelection() if self.userChoice.GetSelection() > 0 else None
 		return [
-			(i, r) for i, r in enumerate(store.loadHistory())
-			if (mode == "all"
+			(i, r)
+			for i, r in enumerate(store.loadHistory())
+			if (
+				mode == "all"
 				or (mode == KIND_HEART and r.get("kind") == KIND_HEART)
-				or (mode == "scale" and r.get("kind") in (KIND_BODY, KIND_KITCHEN, "", None)))
+				or (mode == "scale" and r.get("kind") in (KIND_BODY, KIND_KITCHEN, "", None))
+			)
 			and (person is None or _person(r) == person)
 		]
 
@@ -213,7 +219,7 @@ class HistoryDialog(dialogs._Dialog):
 		if depth < len(_KEYS):
 			periods = {}
 			for _i, r in records:
-				periods.setdefault(r["date"][:_KEYS[depth]], []).append(r)
+				periods.setdefault(r["date"][: _KEYS[depth]], []).append(r)
 			self._keys = sorted(periods, reverse=True)
 			rows = [(_periodLabel(key), _summary(periods[key])) for key in self._keys]
 		else:
@@ -221,24 +227,30 @@ class HistoryDialog(dialogs._Dialog):
 			self._keys = [i for i, _r in records]
 			rows = [(r["time"], _recordText(r)) for _i, r in records]
 		column = self.list.GetColumn(0)
-		column.SetText((
-			# Translators: a column of the history list.
-			_("Year"),
-			# Translators: a column of the history list.
-			_("Month"),
-			# Translators: a column of the history list.
-			_("Day"),
-			# Translators: a column of the history list.
-			_("Time"),
-		)[depth])
+		column.SetText(
+			(
+				# Translators: a column of the history list.
+				_("Year"),
+				# Translators: a column of the history list.
+				_("Month"),
+				# Translators: a column of the history list.
+				_("Day"),
+				# Translators: a column of the history list.
+				_("Time"),
+			)[depth]
+		)
 		self.list.SetColumn(0, column)
 		atRecords = depth == len(_KEYS) and bool(rows)
 		focused = wx.Window.FindFocus()
 		# An emptied list that keeps the focus is spoken as "unknown", so leave it first.
 		if not rows and focused is self.list:
 			self.folder.SetFocus()
-		for button, shown in ((self.back, depth > 0), (self.edit, atRecords),
-				(self.details, atRecords), (self.delete, atRecords)):
+		for button, shown in (
+			(self.back, depth > 0),
+			(self.edit, atRecords),
+			(self.details, atRecords),
+			(self.delete, atRecords),
+		):
 			if not shown and focused is button:
 				(self.list if rows else self.folder).SetFocus()
 			button.Show(shown)
@@ -263,7 +275,9 @@ class HistoryDialog(dialogs._Dialog):
 		self._path += (key,)
 		self._fill()
 		# Translators: spoken after opening a period of the history.
-		ui.message(_("Opened {period}. Items: {count}").format(period=_periodLabel(key), count=len(self._keys)))
+		ui.message(
+			_("Opened {period}. Items: {count}").format(period=_periodLabel(key), count=len(self._keys))
+		)
 
 	def _goUp(self):
 		if not self._path:
@@ -271,7 +285,9 @@ class HistoryDialog(dialogs._Dialog):
 		cameFrom, self._path = self._path[-1], self._path[:-1]
 		self._fill(cameFrom)
 		# Translators: spoken after returning to the level above.
-		ui.message(_("Back from {item}. Items: {count}").format(item=_periodLabel(cameFrom), count=len(self._keys)))
+		ui.message(
+			_("Back from {item}. Items: {count}").format(item=_periodLabel(cameFrom), count=len(self._keys))
+		)
 
 	def _onKey(self, evt):
 		key = evt.GetKeyCode()
@@ -285,7 +301,8 @@ class HistoryDialog(dialogs._Dialog):
 		elif modifiers == wx.MOD_CONTROL and key == ord("C"):
 			row = self.list.GetFirstSelected()
 			if row >= 0 and api.copyToClip(
-					f"{self.list.GetItemText(row, 0)}, {self.list.GetItemText(row, 1)}"):
+				f"{self.list.GetItemText(row, 0)}, {self.list.GetItemText(row, 1)}",
+			):
 				# Translators: spoken after a row of the history was copied.
 				ui.message(_("Copied."))
 		else:
@@ -347,8 +364,12 @@ class HistoryDialog(dialogs._Dialog):
 
 	def _saveError(self):
 		# Translators: an error when the history file cannot be written.
-		gui.messageBox(_("Could not save. Close the history file if it is open in another program."),
-			_("History"), wx.OK | wx.ICON_ERROR, self)
+		gui.messageBox(
+			_("Could not save. Close the history file if it is open in another program."),
+			_("History"),
+			wx.OK | wx.ICON_ERROR,
+			self,
+		)
 
 	def _onFolder(self, evt):
 		os.makedirs(store.DATA_DIR, exist_ok=True)
@@ -360,7 +381,9 @@ class HistoryDialog(dialogs._Dialog):
 		account = xiaomi_cloud.load_account(store.ACCOUNT_PATH)
 		if account is None:
 			# Translators: shown when syncing without a saved Xiaomi sign-in.
-			self._syncFailed(_("Sign in first: in the settings, Add Xiaomi scale, then Get scales from the account."))
+			self._syncFailed(
+				_("Sign in first: in the settings, Add Xiaomi scale, then Get scales from the account.")
+			)
 			return
 		self._syncing = True
 		(self.list if self._keys else self.folder).SetFocus()
@@ -368,8 +391,11 @@ class HistoryDialog(dialogs._Dialog):
 		# Translators: spoken while the weighings are fetched.
 		ui.message(_("Connecting to Xiaomi."))
 		threading.Thread(
-			target=self._fetchCloud, args=(account, _syncDevices()),
-			name="BluetoothScaleReaderSync", daemon=True).start()
+			target=self._fetchCloud,
+			args=(account, _syncDevices()),
+			name="BluetoothScaleReaderSync",
+			daemon=True,
+		).start()
 
 	def _fetchCloud(self, account, devices):
 		try:
@@ -408,4 +434,6 @@ class HistoryDialog(dialogs._Dialog):
 			self._fillUsers()
 			self._fill(self._key(), focus=False)
 		# Translators: spoken after syncing. {added} and {updated} are numbers of records.
-		ui.message(_("Sync finished. Added: {added}. Updated: {updated}.").format(added=added, updated=updated))
+		ui.message(
+			_("Sync finished. Added: {added}. Updated: {updated}.").format(added=added, updated=updated)
+		)

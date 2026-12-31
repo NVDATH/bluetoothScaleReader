@@ -44,10 +44,15 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		# Translators: a menu item.
 		self._append(_("&History..."), lambda: dialogs.showModal(historyDialog.HistoryDialog(gui.mainFrame)))
 		# Translators: a menu item.
-		self._append(_("&Settings..."), lambda: gui.mainFrame.popupSettingsDialog(NVDASettingsDialog, BluetoothScalePanel))
+		self._append(
+			_("&Settings..."),
+			lambda: gui.mainFrame.popupSettingsDialog(NVDASettingsDialog, BluetoothScalePanel),
+		)
 		self._menuItem = gui.mainFrame.sysTrayIcon.toolsMenu.AppendSubMenu(
 			# Translators: the submenu of this add-on in the NVDA Tools menu.
-			self._menu, _("Bluetooth Sca&le Reader"))
+			self._menu,
+			_("Bluetooth Sca&le Reader"),
+		)
 
 	def _append(self, label, action):
 		item = self._menu.Append(wx.ID_ANY, label)
@@ -211,7 +216,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self._pressTimer = None
 
 	# Translators: describes a command.
-	@script(description=_("Open or close the reading window; press twice to choose a device"), category=_CATEGORY)
+	@script(
+		description=_("Open or close the reading window; press twice to choose a device"), category=_CATEGORY
+	)
 	def script_toggle(self, gesture):
 		repeat = scriptHandler.getLastScriptRepeatCount()
 		self._cancelPress()

@@ -38,7 +38,9 @@ class Collector:
 
 	def add(self, address, name, manufacturerData, serviceData, serviceUuids, rssi, bleDevice=None):
 		device = self.devices.setdefault(
-			address, {"address": address, "name": "", "rssi": -999, "count": 0, "packets": {}, "bleDevice": None})
+			address,
+			{"address": address, "name": "", "rssi": -999, "count": 0, "packets": {}, "bleDevice": None},
+		)
 		device["count"] += 1
 		device["name"] = name or device["name"]
 		if rssi is not None:
@@ -73,6 +75,7 @@ async def _inspect(client, lines, seconds, cancel):
 		def callback(sender, data):
 			if len(values) < _MAX_VALUES:
 				values.append(f"{time.monotonic() - start:7.2f} {uuid} {bytes(data).hex()}")
+
 		return callback
 
 	subscriptions = []
@@ -109,6 +112,7 @@ def inspectGatt(address, seconds, cancel):
 
 	async def attempt(number):
 		from bleak import BleakClient, BleakScanner
+
 		device = await BleakScanner.find_device_by_address(address, timeout=_FIND_TIMEOUT)
 		if device is None:
 			lines.append(f"attempt {number}: not heard for {_FIND_TIMEOUT} seconds")
@@ -124,7 +128,9 @@ def inspectGatt(address, seconds, cancel):
 				await _inspect(client, lines, seconds, cancel)
 		except Exception as e:
 			what = "connection lost" if connected else "connection failed"
-			lines.append(f"attempt {number}: {what} after {time.monotonic() - start:.1f} s: {type(e).__name__}: {e}")
+			lines.append(
+				f"attempt {number}: {what} after {time.monotonic() - start:.1f} s: {type(e).__name__}: {e}"
+			)
 		return connected
 
 	async def run():
@@ -154,7 +160,9 @@ def formatReport(header, collector, device, gattLines):
 	lines.append(f"seen only with the device on: {collector.isNew(device['address'])}")
 	lines.append(f"advertisements received: {device['count']}")
 	lines.append("")
-	lines.append("== advertisements (first seen in seconds, count, name, manufacturer, service data, services)")
+	lines.append(
+		"== advertisements (first seen in seconds, count, name, manufacturer, service data, services)"
+	)
 	for key, (first, count) in device["packets"].items():
 		lines.append(f"{first} x{count} {key}")
 	lines.append("")
