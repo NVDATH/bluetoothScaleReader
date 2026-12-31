@@ -9,7 +9,7 @@ import wx
 from gui.settingsDialogs import NVDASettingsDialog
 from scriptHandler import script
 
-from . import dialogs, store
+from . import dialogs, historyDialog, store
 from .profiles import KIND_KITCHEN
 from .session import describe
 from .settings import BluetoothScalePanel
@@ -42,7 +42,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._fillReadMenu()
 		store.listeners.append(self._onConfigSaved)
 		# Translators: a menu item.
-		self._append(_("&History..."), lambda: dialogs.showModal(dialogs.HistoryDialog(gui.mainFrame)))
+		self._append(_("&History..."), lambda: dialogs.showModal(historyDialog.HistoryDialog(gui.mainFrame)))
 		# Translators: a menu item.
 		self._append(_("&Settings..."), lambda: gui.mainFrame.popupSettingsDialog(NVDASettingsDialog, BluetoothScalePanel))
 		self._menuItem = gui.mainFrame.sysTrayIcon.toolsMenu.AppendSubMenu(
@@ -57,7 +57,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if self._onConfigSaved in store.listeners:
 			store.listeners.remove(self._onConfigSaved)
 		self._cancelPress()
-		self._closeWindow()
+		if self._window is not None:
+			self._window.shutdown()
 		try:
 			NVDASettingsDialog.categoryClasses.remove(BluetoothScalePanel)
 		except ValueError:
@@ -72,7 +73,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		"""Open the reading window, or close it when called without a device while it is open."""
 		if self._window is not None:
 			self._closeWindow()
-			if device is None:
+			# The window stays while it asks about saving.
+			if device is None or self._window is not None:
 				return
 		if device is None:
 			config = store.loadConfig()
@@ -163,8 +165,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		elif self._last is not None:
 			reading = self._last[1]
 		else:
-			# Translators: spoken when no weight has been read yet.
-			ui.message(_("No weight yet."))
+			# Translators: spoken when nothing has been read yet.
+			ui.message(_("No reading yet."))
 			return
 		# Translators: spoken for a value read earlier, when nothing is being read now.
 		ui.message(_("Last reading: {reading}").format(reading=describe(reading)))

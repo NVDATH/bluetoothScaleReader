@@ -19,7 +19,7 @@ addonHandler.initTranslation()
 
 
 def _accountPath():
-	return os.path.join(store.DATA_DIR, "xiaomiAccount.bin")
+	return store.ACCOUNT_PATH
 
 
 class XiaomiScaleDialog(dialogs._Dialog):
@@ -52,6 +52,7 @@ class XiaomiScaleDialog(dialogs._Dialog):
 		# Translators: a button that removes the saved Xiaomi sign-in.
 		self.signOut = buttons.addButton(self, label=_("Sign &out"))
 		self.signOut.Bind(wx.EVT_BUTTON, self._onSignOut)
+
 		helper.addItem(buttons)
 		# Translators: label of a field.
 		self.name = helper.addLabeledControl(_("&Name:"), wx.TextCtrl)
@@ -100,7 +101,10 @@ class XiaomiScaleDialog(dialogs._Dialog):
 			if items is not None:
 				wx.CallAfter(self._onFetched, items)
 
-	def _fetchScales(self):
+
+
+	def _signIn(self):
+		"""Return a cloud session, or None when the dialog was closed."""
 		path = _accountPath()
 		session = None
 		account = xiaomi_cloud.load_account(path)
@@ -120,6 +124,12 @@ class XiaomiScaleDialog(dialogs._Dialog):
 			os.makedirs(store.DATA_DIR, exist_ok=True)
 			xiaomi_cloud.save_account(path, *account)
 			session = xiaomi_cloud.Session(*account)
+		return session
+
+	def _fetchScales(self):
+		session = self._signIn()
+		if session is None:
+			return None
 		devices = session.devices()
 		items = [d for d in devices if xiaomi_cloud.is_scale(d)]
 		items = items or [d for d in devices if str(d.get("did", "")).startswith("blt.")]

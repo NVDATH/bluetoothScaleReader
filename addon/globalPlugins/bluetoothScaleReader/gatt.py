@@ -9,7 +9,8 @@ from logHandler import log
 
 
 class NotifyConnection:
-	def __init__(self, target, characteristic, callback):
+	def __init__(self, target, characteristic, callback, onConnected=None):
+		self._onConnected = onConnected
 		self._target = target
 		self._characteristic = characteristic
 		self._callback = callback
@@ -41,8 +42,14 @@ class NotifyConnection:
 			if self._closing.is_set():
 				return
 			await client.start_notify(self._characteristic, onData)
+			if self._onConnected is not None:
+				wx.CallAfter(self._deliverConnected)
 			while not self._closing.is_set() and client.is_connected:
 				await asyncio.sleep(0.2)
+
+	def _deliverConnected(self):
+		if not self._closing.is_set():
+			self._onConnected()
 
 	def _deliver(self, data):
 		if not self._closing.is_set():

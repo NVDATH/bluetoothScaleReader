@@ -3,12 +3,14 @@
 
 import functools
 import operator
+import re
 from typing import NamedTuple
 
 KIND_BODY = "body"
 KIND_KITCHEN = "kitchen"
 KIND_HEART = "heart"
 KIND_THERMOMETER = "thermometer"
+KIND_DISTANCE = "distance"
 
 
 class Reading(NamedTuple):
@@ -18,6 +20,7 @@ class Reading(NamedTuple):
 	removed: bool = False
 	measurementId: str = ""  # identifies one weighing, for scales that repeat old results
 	probes: tuple = ()  # thermometer: temperature of each probe, None when unplugged
+	details: dict = None  # other values the device sent with this one
 
 
 class MiScaleProfile:
@@ -146,11 +149,75 @@ class IbbqProfile:
 		return Reading(max(connected, default=0.0), "C", bool(connected), probes=tuple(probes))
 
 
-PROFILES = {p.profileId: p for p in (MiScaleProfile(), ReflexProfile(), HeartRateProfile(), IbbqProfile())}
+class HealthThermometerProfile:
+	"""Standard Bluetooth Health Thermometer (0x1809), for example the Yuwell YHW-6."""
+
+	profileId = "healthThermometer"
+	kind = KIND_THERMOMETER
+	notifies = True
+	everyReading = True  # each indication is a measurement of its own
+	SERVICE_UUID = "00001809-0000-1000-8000-00805f9b34fb"
+	characteristic = "00002a1c-0000-1000-8000-00805f9b34fb"
+	# Special values of an IEEE 11073 float: no number, out of range.
+	_SPECIAL = {0x7FFFFF: "error", 0x800000: "error", 0x800001: "error", 0x7FFFFE: "high", 0x800002: "low"}
+
+	def decode(self, manufacturerData, serviceData, serviceUuids=()):
+		data = serviceData.get("notify")
+		if data is None:
+			return Reading(0.0, "C", False) if self.SERVICE_UUID in serviceUuids else None
+		data = bytes(data)
+		if len(data) < 5:
+			return None
+		raw = int.from_bytes(data[1:4], "little")
+		special = self._SPECIAL.get(raw)
+		if special:
+			return Reading(0.0, "C", False, measurementId=data.hex(), details={"outOfRange": special})
+		mantissa = raw - 0x1000000 if raw & 0x800000 else raw
+		value = mantissa * 10.0 ** int.from_bytes(data[4:5], "little", signed=True)
+		if data[0] & 0x01:  # Fahrenheit
+			value = (value - 32) * 5 / 9
+		value = round(value, 2)
+		return Reading(value, "C", True, measurementId=data.hex(), probes=(value,))
+
+
+class MileseeyM130Profile:
+	"""Mileseey M130. Each measurement is a text such as "1.813m" sent as a notification."""
+
+	profileId = "mileseey_m130"
+	kind = KIND_DISTANCE
+	notifies = True
+	everyReading = True  # each message is a measurement of its own
+	SERVICE_UUID = "0000ffb0-0000-1000-8000-00805f9b34fb"
+	characteristic = "0000ffb2-0000-1000-8000-00805f9b34fb"
+	_COMPANY = 0x00B4
+	_TEXT = re.compile(r"([+-]?\d+(?:\.\d+)?)\s*(m2|m\u00b2|ft2|ft\u00b2|sq\.ft|m3|m\u00b3|ft3|cu\.ft|mm|m|ft|in)", re.IGNORECASE)
+	_UNITS = {"m\u00b2": "m2", "ft\u00b2": "ft2", "sq.ft": "ft2", "m\u00b3": "m3", "cu.ft": "ft3"}
+
+	def matches(self, address, manufacturerData):
+		"""The advertisement repeats the address of the device."""
+		return manufacturerData.get(self._COMPANY) == bytes.fromhex(address.replace(":", ""))
+
+	def decode(self, manufacturerData, serviceData, serviceUuids=()):
+		data = serviceData.get("notify")
+		if data is not None:
+			match = self._TEXT.fullmatch(bytes(data).decode("utf-8", "replace").strip("\x00 \t\r\n"))
+			if match is None:
+				return None
+			unit = match.group(2).lower()
+			return Reading(float(match.group(1)), self._UNITS.get(unit, unit), True, measurementId=bytes(data).hex())
+		advertised = manufacturerData.get(self._COMPANY)
+		if advertised is not None and len(advertised) == 6 and self.SERVICE_UUID in serviceUuids:
+			return Reading(0.0, "m", False)
+		return None
+
+
+PROFILES = {p.profileId: p for p in (
+	MiScaleProfile(), ReflexProfile(), HeartRateProfile(), IbbqProfile(), HealthThermometerProfile(),
+	MileseeyM130Profile())}
 
 
 # Profiles that were checked with a real device. Add to this after a successful test.
-_TESTED = {"miScale", "reflex", "heartRate"}
+_TESTED = {"miScale", "reflex", "heartRate", "xiaomiScale", "ibbq2"}
 
 
 def isTested(profileId):

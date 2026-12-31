@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-import os
+import datetime
 from collections import Counter
 
 import addonHandler
@@ -8,8 +8,8 @@ import ui
 import wx
 from gui import guiHelper
 
-from . import store
-from .profiles import KIND_BODY, KIND_HEART, identify
+from . import body, store
+from .profiles import KIND_BODY, KIND_DISTANCE, KIND_HEART, identify
 from .scanner import Listener
 from .session import formatReading
 
@@ -27,9 +27,102 @@ def kindLabel(kind):
 		return _("heart rate monitor")
 	if kind == "thermometer":
 		# Translators: a type of sensor.
-		return _("meat thermometer")
+		return _("thermometer")
+	if kind == KIND_DISTANCE:
+		# Translators: a type of sensor.
+		return _("distance meter")
 	# Translators: a type of scale.
 	return _("kitchen scale")
+
+
+def _detailFields():
+	"""(history field, text with {value})."""
+	return (
+		# Translators: a value of a weighing.
+		("userName", _("User: {value}")),
+		# Translators: a value of a weighing.
+		("user", _("User number on the scale: {value}")),
+		# Translators: a value of a weighing.
+		("heartRate", _("Heart rate: {value} bpm")),
+		# Translators: a value of a weighing.
+		("bmi", _("BMI: {value}")),
+		# Translators: a value of a weighing.
+		("bodyFat", _("Body fat: {value} %")),
+		# Translators: a value of a weighing.
+		("fatMass", _("Fat mass: {value} kg")),
+		# Translators: a value of a weighing.
+		("leanMass", _("Fat-free weight: {value} kg")),
+		# Translators: a value of a weighing.
+		("muscleMass", _("Muscle mass: {value} kg")),
+		# Translators: a value of a weighing.
+		("muscle", _("Muscle percentage: {value} %")),
+		# Translators: a value of a weighing.
+		("skeletalMuscle", _("Skeletal muscle mass: {value} kg")),
+		# Translators: a value of a weighing.
+		("waterMass", _("Body water mass: {value} kg")),
+		# Translators: a value of a weighing.
+		("water", _("Body water: {value} %")),
+		# Translators: a value of a weighing.
+		("proteinMass", _("Protein mass: {value} kg")),
+		# Translators: a value of a weighing.
+		("protein", _("Protein: {value} %")),
+		# Translators: a value of a weighing.
+		("bone", _("Bone mineral content: {value} kg")),
+		# Translators: a value of a weighing.
+		("bonePercent", _("Bone mineral percentage: {value} %")),
+		# Translators: a value of a weighing.
+		("visceralFat", _("Visceral fat rating: {value}")),
+		# Translators: a value of a weighing.
+		("bmr", _("Basal metabolic rate: {value} kcal")),
+		# Translators: a value of a weighing.
+		("bodyAge", _("Body age: {value}")),
+		# Translators: a value of a weighing.
+		("bodyScore", _("Body score: {value}")),
+		# Translators: a value of a weighing.
+		("waistHip", _("Estimated waist-to-hip ratio: {value}")),
+		# Translators: a value of a weighing.
+		("standardWeight", _("Standard weight: {value} kg")),
+		# Translators: a value of a weighing: kilograms to lose or gain.
+		("weightControl", _("Weight control: {value} kg")),
+		# Translators: a value of a weighing: kilograms of fat to lose or gain.
+		("fatControl", _("Fat control: {value} kg")),
+		# Translators: a value of a weighing.
+		("impedance50", _("Impedance at 50 kHz: {value} ohms")),
+		# Translators: a value of a weighing.
+		("impedance250", _("Impedance at 250 kHz: {value} ohms")),
+	)
+
+
+def detailLines(record):
+	"""Every value of a history record as text, the weight first."""
+	lines = [formatReading(record["value"], record["unit"])]
+	lines += [text.format(value=record[key]) for key, text in _detailFields() if record.get(key)]
+	if record.get("cloudId"):
+		# Translators: where the values of a weighing come from.
+		lines.append(_("Values from Xiaomi."))
+	elif record.get("bodyFat"):
+		# Translators: where the values of a weighing come from.
+		lines.append(_("Body values estimated by the add-on."))
+	return lines
+
+
+class DetailsDialog(wx.Dialog):
+	def __init__(self, parent, record):
+		# Translators: title of the dialog with all values of one record.
+		super().__init__(parent, title=_("Details"))
+		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
+		text = helper.addLabeledControl(
+			# Translators: label of the read-only field with all values of one record.
+			_("&Values:"), wx.TextCtrl, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(380, 260),
+			value="\n".join([f"{record['date']} {record['time']}"] + detailLines(record)))
+		close = helper.addItem(wx.Button(self, wx.ID_CLOSE, label=_close()))
+		close.Bind(wx.EVT_BUTTON, lambda evt: self.EndModal(wx.ID_CLOSE))
+		self.SetEscapeId(wx.ID_CLOSE)
+		sizer = wx.BoxSizer(wx.VERTICAL)
+		sizer.Add(helper.sizer, border=guiHelper.BORDER_FOR_DIALOGS, flag=wx.ALL)
+		self.SetSizerAndFit(sizer)
+		self.CentreOnScreen()
+		text.SetFocus()
 
 
 def showModal(dialog):
@@ -204,6 +297,151 @@ class AddDeviceDialog(_Dialog):
 		self.EndModal(wx.ID_OK)
 
 
+class UserDialog(_Dialog):
+	"""One person who uses the scale."""
+
+	def __init__(self, parent, user, numbers):
+		"""numbers are the free user numbers, the one of this user included."""
+		# Translators: title of a dialog.
+		super().__init__(parent, title=_("User"))
+		self.result = None
+		self._numbers = numbers
+		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
+		# Translators: label of a field.
+		self.name = helper.addLabeledControl(_("&Name:"), wx.TextCtrl, value=user.get("name", ""))
+		self.number = helper.addLabeledControl(
+			# Translators: label of the choice of the number the scale gives to this person.
+			_("Scale &user number (as in Xiaomi Home):"), wx.Choice, choices=list(numbers))
+		number = user.get("number")
+		self.number.SetSelection(numbers.index(number) if number in numbers else 0)
+		self.height = helper.addLabeledControl(
+			# Translators: label of a field.
+			_("&Height in centimeters:"), wx.TextCtrl, value=str(user.get("height", "")))
+		self.birth = helper.addLabeledControl(
+			# Translators: label of a field. The year is in the Christian era, for example 1990-12-31.
+			_("&Birth date (year-month-day):"), wx.TextCtrl, value=user.get("birth", ""))
+		# Translators: a choice of sex, used by the body composition formulas.
+		self.sex = helper.addLabeledControl(_("&Sex:"), wx.Choice, choices=[
+			# Translators: a sex.
+			_("Male"),
+			# Translators: a sex.
+			_("Female"),
+		])
+		self.sex.SetSelection(1 if user.get("sex") == body.Gender.FEMALE else 0)
+		self._finish(helper, wx.OK | wx.CANCEL)
+		self.Bind(wx.EVT_BUTTON, self._onOk, id=wx.ID_OK)
+		self.name.SetFocus()
+
+	def _onOk(self, evt):
+		name = self.name.GetValue().strip()
+		birth = self.birth.GetValue().strip()
+		try:
+			centimeters = float(self.height.GetValue().strip().replace(",", "."))
+			years = body.age(birth, datetime.date.today())
+		except ValueError:
+			centimeters = years = 0
+		if not name or not 90 <= centimeters <= 250 or not 6 <= years <= 100:
+			# Translators: an error in the User dialog.
+			gui.messageBox(_("Enter a name, a height from 90 to 250 and a birth date such as 1990-12-31."),
+				self.GetTitle(), wx.OK | wx.ICON_ERROR, self)
+			return
+		self.result = self._numbers[self.number.GetSelection()], {
+			"name": name,
+			"height": centimeters,
+			"birth": birth,
+			"sex": body.Gender.FEMALE if self.sex.GetSelection() == 1 else body.Gender.MALE,
+		}
+		self.EndModal(wx.ID_OK)
+
+
+class UsersDialog(_Dialog):
+	_NUMBERS = ("1", "2", "3", "4", "5")
+
+	def __init__(self, parent, users):
+		# Translators: title of a dialog.
+		super().__init__(parent, title=_("Users of the scale"))
+		self.users = dict(users)
+		self._shown = []
+		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
+		self.list = makeList(
+			self, helper,
+			# Translators: label of the list of users of a scale.
+			_("&Users:"),
+			(
+				# Translators: a column of the list of users.
+				(_("Name"), 180),
+				# Translators: a column: the number the scale gives to this person.
+				(_("Number"), 70),
+			),
+			(300, 140),
+		)
+		buttons = guiHelper.ButtonHelper(wx.HORIZONTAL)
+		# Translators: a button that adds a user.
+		self.add = buttons.addButton(self, label=_("&Add..."))
+		self.add.Bind(wx.EVT_BUTTON, lambda evt: self._edit(None))
+		# Translators: a button that changes a user.
+		self.edit = buttons.addButton(self, label=_("&Edit..."))
+		self.edit.Bind(wx.EVT_BUTTON, self._onEdit)
+		# Translators: a button that removes a user.
+		self.remove = buttons.addButton(self, label=_("&Remove"))
+		self.remove.Bind(wx.EVT_BUTTON, self._onRemove)
+		helper.addItem(buttons)
+		for event in (wx.EVT_LIST_ITEM_SELECTED, wx.EVT_LIST_ITEM_DESELECTED):
+			self.list.Bind(event, lambda evt: (self._update(), evt.Skip()))
+		self._finish(helper, wx.OK | wx.CANCEL)
+		self._fill(None)
+		(self.list if self._shown else self.add).SetFocus()
+
+	def _fill(self, number):
+		self._shown = sorted(self.users)
+		if not self._shown and self.list.HasFocus():
+			self.add.SetFocus()
+		fillList(self.list, [(self.users[n].get("name", ""), n) for n in self._shown],
+			self._shown.index(number) if number in self._shown else 0)
+		self._update()
+
+	def _number(self):
+		index = self.list.GetFirstSelected()
+		return self._shown[index] if 0 <= index < len(self._shown) else None
+
+	def _update(self):
+		selected = self._number() is not None
+		self.edit.Enable(selected)
+		self.remove.Enable(selected)
+		self.add.Enable(len(self.users) < len(self._NUMBERS))
+
+	def _onEdit(self, evt):
+		number = self._number()
+		if number is not None:
+			self._edit(number)
+
+	def _edit(self, number):
+		free = [n for n in self._NUMBERS if n == number or n not in self.users]
+		if not free:
+			return
+		user = dict(self.users[number], number=number) if number else {}
+		with UserDialog(self, user, free) as dialog:
+			if dialog.ShowModal() != wx.ID_OK:
+				return
+			newNumber, profile = dialog.result
+		self.users.pop(number, None)
+		self.users[newNumber] = profile
+		self._fill(newNumber)
+		self.list.SetFocus()
+
+	def _onRemove(self, evt):
+		number = self._number()
+		if number is None:
+			return
+		# Translators: asked before removing a user.
+		question = _("Remove {name}?").format(name=self.users[number].get("name", ""))
+		if gui.messageBox(question, self.GetTitle(), wx.YES_NO | wx.NO_DEFAULT, self) != wx.YES:
+			return
+		del self.users[number]
+		self._fill(None)
+		(self.list if self._shown else self.add).SetFocus()
+
+
 class NoteDialog(_Dialog):
 	"""Choose a saved note or type a new one."""
 
@@ -317,146 +555,4 @@ class NoteManagerDialog(_Dialog):
 		self._save(notes, index)
 
 
-class HistoryDialog(_Dialog):
-	def __init__(self, parent):
-		# Translators: title of a dialog.
-		super().__init__(parent, title=_("History"))
-		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
-		self._filterChoices = ("all", "scale", KIND_HEART)
-		self.filterChoice = helper.addLabeledControl(
-			# Translators: filter choice in the history dialog.
-			_("&Show:"),
-			wx.Choice,
-			choices=[
-				# Translators: filter option showing all history records.
-				_("All records"),
-				# Translators: filter option showing only scale records.
-				_("Scales only"),
-				# Translators: filter option showing only heart rate records.
-				_("Heart rate only"),
-			],
-		)
-		self.filterChoice.SetSelection(0)
-		self.filterChoice.Bind(wx.EVT_CHOICE, lambda evt: self._fill(0))
-		self.list = makeList(
-			self, helper,
-			# Translators: label of the history list.
-			_("&Records, newest first:"),
-			(
-				# Translators: a column of the history list.
-				(_("Date"), 140),
-				# Translators: a column of the history list.
-				(_("Value"), 140),
-				# Translators: a column of the history list.
-				(_("Note"), 220),
-				# Translators: a column of the history list.
-				(_("Device"), 160),
-			),
-			(680, 300),
-		)
-		buttons = guiHelper.ButtonHelper(wx.HORIZONTAL)
-		# Translators: a button that changes the note of a record.
-		self.edit = buttons.addButton(self, label=_("&Edit note..."))
-		self.edit.Bind(wx.EVT_BUTTON, self._onEdit)
-		# Translators: a button that deletes a history record.
-		self.delete = buttons.addButton(self, label=_("&Delete"))
-		self.delete.Bind(wx.EVT_BUTTON, self._onDelete)
-		# Translators: a button that opens the folder of the history file.
-		self.folder = buttons.addButton(self, label=_("&Open folder"))
-		self.folder.Bind(wx.EVT_BUTTON, self._onFolder)
-		helper.addItem(buttons)
-		self._finish(helper)
-		self._fill(0)
-		self.list.SetFocus()
 
-	def _fill(self, select):
-		allRows = store.loadHistory()
-		mode = self._filterChoices[max(0, self.filterChoice.GetSelection())]
-		self._filteredIndices = [
-			i for i, r in enumerate(allRows)
-			if mode == "all"
-			or (mode == KIND_HEART and r.get("kind") == KIND_HEART)
-			or (mode == "scale" and r.get("kind") != KIND_HEART)
-		]
-		self._rows = allRows
-		if not self._filteredIndices and self.list.HasFocus():
-			self.folder.SetFocus()
-		fillList(self.list, [
-			(
-				f"{allRows[i]['date']} {allRows[i]['time']}",
-				self._formatHistoryValue(allRows[i]),
-				allRows[i]["note"],
-				allRows[i]["device"],
-			)
-			for i in reversed(self._filteredIndices)
-		], select)
-		hasItems = bool(self._filteredIndices)
-		self.edit.Enable(hasItems)
-		self.delete.Enable(hasItems)
-
-	def _formatHistoryValue(self, record):
-		base = formatReading(record["value"], record["unit"])
-		if record.get("kind") == KIND_HEART and record.get("duration"):
-			# Translators: detailed heart rate summary in history list.
-			return _("Avg {avg} bpm (Min {min}, Max {max}, Time {duration})").format(
-				avg=record.get("avg") or int(round(float(record["value"]))),
-				min=record.get("min", "-"),
-				max=record.get("max", "-"),
-				duration=record.get("duration", "-"),
-			)
-		return base
-
-	def _selected(self):
-		"""Return (row in the list, index in the file) or None."""
-		row = self.list.GetFirstSelected()
-		if row < 0 or row >= len(self._filteredIndices):
-			return None
-		return (row, self._filteredIndices[len(self._filteredIndices) - 1 - row])
-
-	def _onEdit(self, evt):
-		selected = self._selected()
-		if selected is None:
-			return
-		row, index = selected
-		record = self._rows[index]
-		with NoteDialog(self, self._formatHistoryValue(record), record["note"]) as dialog:
-			if dialog.ShowModal() != wx.ID_OK:
-				return
-			note = dialog.note
-		try:
-			store.setNote(index, note)
-			store.addNote(note)
-		except OSError:
-			self._saveError()
-		self._fill(row)
-		(self.list if self._rows else self.folder).SetFocus()
-
-	def _onDelete(self, evt):
-		selected = self._selected()
-		if selected is None:
-			return
-		row, index = selected
-		# Translators: asked before deleting a history record.
-		if gui.messageBox(_("Delete this record?"), _("Weight history"), wx.YES_NO | wx.NO_DEFAULT, self) != wx.YES:
-			return
-		rows = store.loadHistory()
-		if index < len(rows):
-			workoutFile = rows[index].get("workoutFile", "")
-			del rows[index]
-			try:
-				store.saveHistory(rows)
-				if workoutFile:
-					store.deleteWorkoutLog(workoutFile)
-			except OSError:
-				self._saveError()
-		self._fill(row)
-		(self.list if self._rows else self.folder).SetFocus()
-
-	def _saveError(self):
-		# Translators: an error when the history file cannot be written.
-		gui.messageBox(_("Could not save. Close the history file if it is open in another program."),
-			_("Weight history"), wx.OK | wx.ICON_ERROR, self)
-
-	def _onFolder(self, evt):
-		os.makedirs(store.DATA_DIR, exist_ok=True)
-		os.startfile(store.DATA_DIR)

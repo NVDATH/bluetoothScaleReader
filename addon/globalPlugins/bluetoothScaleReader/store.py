@@ -14,7 +14,12 @@ DATA_DIR = os.path.join(globalVars.appArgs.configPath, "bluetoothScaleReader")
 WORKOUTS_DIR = os.path.join(DATA_DIR, "workouts")
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 HISTORY_PATH = os.path.join(DATA_DIR, "history.csv")
-FIELDS = ("date", "time", "device", "kind", "value", "unit", "duration", "avg", "min", "max", "samples", "workoutFile", "note")
+ACCOUNT_PATH = os.path.join(DATA_DIR, "xiaomiAccount.bin")
+FIELDS = ("date", "time", "device", "kind", "value", "unit", "duration", "avg", "min", "max", "samples", "workoutFile", "note",
+	"user", "heartRate", "impedance50", "impedance250", "bmi", "bodyFat", "fatMass", "leanMass",
+	"muscleMass", "muscle", "skeletalMuscle", "waterMass", "water", "proteinMass", "protein",
+	"bone", "bonePercent", "visceralFat", "bmr", "bodyAge", "userName",
+	"bodyScore", "waistHip", "standardWeight", "weightControl", "fatControl", "cloudId")
 
 
 def _replace(path, writer, **openArgs):
@@ -111,7 +116,7 @@ def addRecord(device, reading, note="", extra=None):
 		"time": time.strftime("%H:%M:%S", now),
 		"device": device["name"],
 		"kind": device["kind"],
-		"value": f"{reading.value:.2f}",
+		"value": f"{reading.value:.{3 if device['kind'] == 'distance' else 2}f}",
 		"unit": reading.unit,
 		"duration": "",
 		"avg": "",
@@ -132,6 +137,24 @@ def setNote(index, note):
 	if 0 <= index < len(rows):
 		rows[index]["note"] = note
 		saveHistory(rows)
+
+
+def setNoteOf(record, note):
+	"""Set the note of this record wherever it is now. Return False when it was deleted."""
+	rows = loadHistory()
+	keys = ("date", "time", "device", "value")
+	for row in reversed(rows):
+		if all(row[k] == record[k] for k in keys):
+			row["note"] = note
+			saveHistory(rows)
+			return True
+	return False
+
+
+def removeWorkout(filename):
+	"""Delete the record of this workout log, and the log."""
+	saveHistory([row for row in loadHistory() if row.get("workoutFile") != filename])
+	deleteWorkoutLog(filename)
 
 
 def updateRecord(index, **fields):

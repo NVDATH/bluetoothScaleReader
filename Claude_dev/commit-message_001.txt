@@ -1,0 +1,10 @@
+Add more devices, device reports and imported device settings
+
+- Add software tare, speak current value and keep the last real weight
+- Add Xiaomi S200/S400 support with bindkeys from the Xiaomi account
+- Add Inkbird IBT-2X (iBBQ) support from advertisements
+- Simplify the menu and gestures; add a Read submenu
+- Reorder devices and use keys and a context menu in the device list
+- Add device reports with GitHub and email sending
+- Import device settings from an AI answer about a report
+- Show whether a kind of device was tested

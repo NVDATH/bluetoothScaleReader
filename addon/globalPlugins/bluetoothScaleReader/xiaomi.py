@@ -138,17 +138,29 @@ class XiaomiScaleProfile:
 			end = index + 3 + payload[index + 2]
 			body = payload[index + 3:end]
 			index = end
-			if len(body) != 9:
+			if len(body) != 9 or code not in (_OBJ_S200, _OBJ_S400):
 				continue
+			user = body[0]
 			number = int.from_bytes(body[1:5], "little")
 			if code == _OBJ_S200:
-				weight = number / 100
-			elif code == _OBJ_S400:
-				mass = number & 0x7FF
-				# All bits set means "no weight" on the S400 Pro.
-				weight = 0 if mass == 0x7FF else mass / 10
-			else:
+				if number >= 200:
+					return Reading(number / 100, "kg", True, measurementId=body.hex(), details={"user": user})
 				continue
+			# S400: 11 bits of weight, 7 of heart rate, 14 of impedance.
+			mass = number & 0x7FF
+			heart = (number >> 11) & 0x7F
+			impedance = (number >> 18) / 10
+			# All bits set means "no weight" on the S400 Pro.
+			weight = 0 if mass == 0x7FF else mass / 10
+			details = {"user": user}
 			if weight >= 2:
-				return Reading(weight, "kg", True, measurementId=body.hex())
+				if 0 < heart < 127:
+					details["heartRate"] = heart + 50
+				if impedance:
+					details["impedance"] = impedance
+				return Reading(weight, "kg", True, measurementId=body.hex(), details=details)
+			# The second packet of a weighing holds only the other impedance.
+			if not weight and not heart and impedance:
+				details["impedance"] = impedance
+				return Reading(0.0, "kg", False, details=details)
 		return None

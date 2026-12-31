@@ -123,7 +123,7 @@ class Session:
 			# Translators: An error.
 			raise CloudError(_("Xiaomi did not give a session token."))
 
-	def call(self, region: str, path: str, payload: dict) -> dict:
+	def call(self, region: str, path: str, payload: dict, headers: dict = None) -> dict:
 		nonce = base64.b64encode(os.urandom(8) + struct.pack(">I", int(time.time() // 60))).decode("ascii")
 		key = base64.b64encode(
 			hashlib.sha256(base64.b64decode(self._security) + base64.b64decode(nonce)).digest()).decode("ascii")
@@ -143,6 +143,7 @@ class Session:
 				"x-xiaomi-protocal-flag-cli": "PROTOCAL-HTTP2",
 				"MIOT-ENCRYPT-ALGORITHM": "ENCRYPT-RC4",
 				"Cookie": f"userId={self.userId}; serviceToken={self._token}; YetAnotherServiceToken={self._token}",
+				**(headers or {}),
 			},
 		)
 		with self._opener.open(request, timeout=20) as resp:

@@ -10,7 +10,7 @@ import wx
 from gui import guiHelper
 
 from . import dialogs, store
-from .profiles import KIND_BODY, KIND_HEART, KIND_KITCHEN, KIND_THERMOMETER
+from .profiles import KIND_BODY, KIND_DISTANCE, KIND_HEART, KIND_KITCHEN, KIND_THERMOMETER
 from .session import Session, describe, formatReading
 
 addonHandler.initTranslation()
@@ -80,8 +80,12 @@ class ReadWindow(wx.Dialog):
 		self._kitchen = self._kind == KIND_KITCHEN
 		self._heart = self._kind == KIND_HEART
 		self._thermometer = self._kind == KIND_THERMOMETER
-		self._recordIndex = None
+		self._distance = self._kind == KIND_DISTANCE
+		self._record = None
 		self._samples = []
+		self._savedSamples = 0
+		self._savedWorkout = ""
+		self._prompting = False
 		self._hrStartTime = None
 		self._hrEndTime = None
 		self._lastReading = None
@@ -124,7 +128,7 @@ class ReadWindow(wx.Dialog):
 
 			self.workoutMinutes = helper.addLabeledControl(
 				# Translators: target workout duration in minutes (0 or empty for no limit).
-				_("Workout &timer in minutes (empty for none):"),
+				_("Workout ti&mer in minutes (empty for none):"),
 				wx.TextCtrl,
 				value=options.get("workoutMinutes", ""),
 				style=wx.TE_PROCESS_ENTER,
@@ -134,7 +138,7 @@ class ReadWindow(wx.Dialog):
 
 			self.autoStopCheck = helper.addItem(wx.CheckBox(
 				# Translators: checkbox to automatically stop scanning when workout timer finishes.
-				self, label=_("Automatically &stop reading when workout timer finishes")))
+				self, label=_("Automatically stop reading when workout timer &finishes")))
 			self.autoStopCheck.SetValue(bool(options.get("autoStopOnFinish", False)))
 			self.autoStopCheck.Bind(wx.EVT_CHECKBOX, lambda evt: self._apply())
 
@@ -165,6 +169,9 @@ class ReadWindow(wx.Dialog):
 				# Translators: label of the target temperature field.
 				_("&Target temperature in Celsius (empty for none):")
 				if self._thermometer else
+				# Translators: label of the target distance field.
+				_("&Target distance in millimeters (empty for none):")
+				if self._distance else
 				# Translators: label of the target weight field.
 				_("&Target in grams (empty for none):")
 				if device.get("spec", {}).get("unit", "g") == "g" else
@@ -189,6 +196,9 @@ class ReadWindow(wx.Dialog):
 				# Translators: label of the choice of how the temperature is spoken.
 				_("&Speak the temperature:")
 				if self._thermometer else
+				# Translators: label of the choice of how the distance is spoken.
+				_("&Speak the distance:")
+				if self._distance else
 				# Translators: label of the choice of how the weight is spoken.
 				_("&Speak the weight:")
 			)
@@ -199,6 +209,12 @@ class ReadWindow(wx.Dialog):
 			self.target.Bind(wx.EVT_TEXT_ENTER, lambda evt: self._apply(announce=True))
 			self.target.Bind(wx.EVT_KILL_FOCUS, self._onLeaveField)
 			self.speech.Bind(wx.EVT_CHOICE, lambda evt: self._apply())
+			if device["profile"] == "mileseey_m130":
+				# Its unit changes on the device, so one target number has no meaning.
+				for control in (self.target, self.gauge):
+					for window in (control.GetPrevSibling(), control):
+						window.Hide()
+						window.Disable()
 		self.note = helper.addLabeledControl(
 			# Translators: label of an editable combo box for the note of a record.
 			_("&Note (choose or type):"), wx.ComboBox, choices=store.loadConfig()["notes"], size=(340, -1))
@@ -211,7 +227,7 @@ class ReadWindow(wx.Dialog):
 			# Translators: a button that counts the weight from what is on the scale now (tare).
 			buttons.addButton(self, label=_("Set &zero (tare)")).Bind(wx.EVT_BUTTON, self._onTare)
 		# Translators: a button that stops the active reading session.
-		self.stopBtn = buttons.addButton(self, label=_("S&top"))
+		self.stopBtn = buttons.addButton(self, label=_("Sto&p"))
 		self.stopBtn.Bind(wx.EVT_BUTTON, lambda evt: self.stopReading())
 		# Translators: a button that starts reading again after it stopped.
 		self.again = buttons.addButton(self, label=_("&Read again"))
@@ -237,12 +253,13 @@ class ReadWindow(wx.Dialog):
 			return
 		session = Session(self.device, self)
 		self.session = session
-		self._recordIndex = None
+		self._record = None
 		self._samples = []
+		self._savedSamples = 0
+		self._savedWorkout = ""
 		self._hrStartTime = None
 		self._hrEndTime = None
 		self._lastReading = None
-		self._sessionSaved = False
 		self._lastAlertMinute = 0
 		self._workoutFinished = False
 		self._lastAlignedBucket = 0
@@ -259,6 +276,9 @@ class ReadWindow(wx.Dialog):
 			# Translators: shown before the first temperature arrives.
 			_("Waiting for the thermometer")
 			if self._thermometer else
+			# Translators: shown before the first distance arrives.
+			_("Waiting for the distance meter")
+			if self._distance else
 			# Translators: shown before the first weight arrives.
 			_("Waiting for the scale")
 		)
@@ -475,8 +495,8 @@ class ReadWindow(wx.Dialog):
 		self._show(text)
 
 	def onRecorded(self, index, reading):
-		self._recordIndex = index
-		self._show(formatReading(reading.value, reading.unit))
+		self._record = store.loadHistory()[index]
+		self._show("\n".join(dialogs.detailLines(self._record)))
 		if store.loadConfig()["askNote"]:
 			# Let the weight be spoken before the focus moves.
 			wx.CallLater(1500, self._focusNote)
@@ -492,12 +512,22 @@ class ReadWindow(wx.Dialog):
 		self.again.Enable()
 		if message:
 			self._show(message)
-		if self._heart and self._samples and not self._sessionSaved and not self._closing and not self.IsBeingDeleted():
+		if self._hasUnsaved() and not self._closing and not self.IsBeingDeleted():
 			wx.CallAfter(self._promptSaveHeartSession)
 
+	def _hasUnsaved(self):
+		return self._heart and len(self._samples) > self._savedSamples
+
 	def _promptSaveHeartSession(self):
-		if not self or self.IsBeingDeleted() or self._sessionSaved or not self._samples:
+		if not self or self.IsBeingDeleted() or self._prompting or not self._hasUnsaved():
 			return
+		self._prompting = True
+		try:
+			self._askSaveHeartSession()
+		finally:
+			self._prompting = False
+
+	def _askSaveHeartSession(self):
 		curVal, avgVal, minVal, maxVal, elapsed = self._heartStats(self._lastReading)
 		summary = _(
 			"Heart rate session ended.\n"
@@ -535,13 +565,16 @@ class ReadWindow(wx.Dialog):
 				"samples": str(len(self._samples)),
 				"workoutFile": workoutFile,
 			}
+			if self._savedWorkout:
+				store.removeWorkout(self._savedWorkout)
 			store.addRecord(self.device, reading, note, extra=extra)
+			self._savedWorkout = workoutFile
+			self._savedSamples = len(self._samples)
 			store.addNote(note)
 		except OSError:
 			# Translators: spoken when the history file cannot be written.
 			ui.message(_("Could not save to the history."))
 			return False
-		self._sessionSaved = True
 		self.note.Set(store.loadConfig()["notes"])
 		self.note.SetValue(note)
 		# Translators: spoken after saving a heart rate session.
@@ -572,13 +605,16 @@ class ReadWindow(wx.Dialog):
 		if self._thermometer:
 			self._saveTemperatures(reading, note)
 			return
-		if reading is None or (self._body and self._recordIndex is None):
+		if reading is None or (self._body and self._record is None):
 			# Translators: spoken when there is nothing to save.
-			ui.message(_("No stable weight to save."))
+			ui.message(_("No stable value to save."))
 			return
 		try:
 			if self._body:
-				store.setNote(self._recordIndex, note)
+				if not store.setNoteOf(self._record, note):
+					# Translators: spoken when the record of this weighing no longer exists.
+					ui.message(_("This record was deleted from the history."))
+					return
 			else:
 				store.addRecord(self.device, reading, note)
 			store.addNote(note)
@@ -613,14 +649,23 @@ class ReadWindow(wx.Dialog):
 		ui.message(_("Saved {weight}.").format(weight=describe(reading)))
 
 	def _onClose(self, evt):
-		if self._heart and self._samples and not self._sessionSaved and not self._closing:
-			self._closing = True
-			self.stopReading()
-			self._promptSaveHeartSession()
-			self._onClosed(self)
-			self.Destroy()
+		if self._prompting:
+			if evt.CanVeto():
+				evt.Veto()
+			# Translators: spoken when the window cannot close because a question is open.
+			ui.message(_("Answer the question about saving first."))
 			return
 		self._closing = True
 		self.stopReading()
+		self._promptSaveHeartSession()
+		self._onClosed(self)
+		self.Destroy()
+
+	def shutdown(self):
+		"""Close without questions while the add-on unloads; an unsaved session is kept."""
+		self._closing = True
+		self.stopReading()
+		if self._hasUnsaved():
+			self._saveHeartSession(time.strftime("%Y-%m-%d %H:%M:%S"))
 		self._onClosed(self)
 		self.Destroy()

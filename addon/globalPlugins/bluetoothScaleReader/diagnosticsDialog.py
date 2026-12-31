@@ -109,7 +109,7 @@ class DiagnosticsDialog(dialogs._Dialog):
 			self.list.InsertColumn(index, title, width=self.FromDIP(width))
 		self.list.Bind(wx.EVT_LIST_ITEM_SELECTED, self._onSelect)
 		# Translators: a checkbox that also lists weak and already present devices.
-		self.showAll = helper.addItem(wx.CheckBox(self, label=_("My device is missing: show a&ll")))
+		self.showAll = helper.addItem(wx.CheckBox(self, label=_("My device is missing: s&how all")))
 		self.showAll.Bind(wx.EVT_CHECKBOX, lambda evt: self._fillCandidates())
 		self.model, self._modelWindows = labeled(
 			# Translators: label of a field.
@@ -381,7 +381,7 @@ class DiagnosticsDialog(dialogs._Dialog):
 		self._phase = "report"
 		self._display(progress=True)
 		# Translators: spoken while the report connects to the device.
-		self._say(_("Connecting to the device. This takes up to a minute. Use the device now."))
+		self._say(_("Connecting to the device. This can take two minutes. Keep using the device until the report is created."))
 		self.progress.Pulse()
 		threading.Thread(
 			target=self._report, args=(device, header, measured),
@@ -433,7 +433,7 @@ class DiagnosticsDialog(dialogs._Dialog):
 	def _report(self, device, header, measured):
 		path = None
 		try:
-			gatt = diagnostics.inspectGatt(device["bleDevice"] or device["address"], _NOTIFY_SECONDS, self._cancel)
+			gatt = diagnostics.inspectGatt(device["address"], _NOTIFY_SECONDS, self._cancel)
 			if self._cancel.is_set():
 				return
 			os.makedirs(_reportDir(), exist_ok=True)
@@ -446,7 +446,7 @@ class DiagnosticsDialog(dialogs._Dialog):
 				self._samples = []
 			self._samples.append(diagnostics.sample(device, gatt, measured))
 			with open(path, "w", encoding="utf-8") as f:
-				f.write(self._firstPart + "\n" + diagnostics.formatSamples(self._samples))
+				f.write(diagnostics.NOTICE + self._firstPart + "\n" + diagnostics.formatSamples(self._samples))
 			# The same measurements for Import device settings.
 			with open(os.path.splitext(path)[0] + ".json", "w", encoding="utf-8") as f:
 				json.dump({

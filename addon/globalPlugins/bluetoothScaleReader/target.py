@@ -11,6 +11,8 @@ class TargetTracker:
 		self.reset()
 
 	def reset(self):
+		# The highest value of a cooling probe; None while the value has to rise.
+		self.start = None
 		self.weight = None
 		self._reached = False
 		self._over = None
@@ -44,8 +46,13 @@ class TargetTracker:
 		"""Return (value, range) for the progress bar, or None without a target or weight."""
 		if self.target <= 0 or self.weight is None:
 			return None
-		full = max(1, int(round(self.target * _SCALE)))
-		return max(0, min(int(round(self.weight * _SCALE)), full)), full
+		if self.start is None:
+			full, value = self.target, self.weight
+		else:
+			# Full at the starting temperature, empty at the target.
+			full, value = self.start - self.target, self.weight - self.target
+		full = max(1, int(round(full * _SCALE)))
+		return max(0, min(int(round(value * _SCALE)), full)), full
 
 	def percent(self):
 		if self.target <= 0 or self.weight is None:

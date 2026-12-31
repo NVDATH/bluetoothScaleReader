@@ -5,7 +5,7 @@ import wx
 from gui import guiHelper
 from gui.settingsDialogs import SettingsPanel
 
-from . import diagnosticsDialog, dialogs, store, xiaomiDialog
+from . import body, diagnosticsDialog, dialogs, historyDialog, store, xiaomi, xiaomiDialog
 from .profiles import isTested
 
 addonHandler.initTranslation()
@@ -46,11 +46,17 @@ class BluetoothScalePanel(SettingsPanel):
 		# Translators: a button that adds a Xiaomi S200 or S400 scale.
 		self.addXiaomi = buttons.addButton(self, label=_("Add &Xiaomi scale..."))
 		self.addXiaomi.Bind(wx.EVT_BUTTON, self._onAddXiaomi)
+		# Translators: a button that sets who uses the scale, for body composition.
+		self.users = buttons.addButton(self, label=_("User&s..."))
+		self.users.Bind(wx.EVT_BUTTON, self._onUsers)
 		helper.addItem(buttons)
 		self.askNote = helper.addItem(wx.CheckBox(
 			# Translators: a setting.
 			self, label=_("Move to the note field after wei&ghing on a body scale")))
 		self.askNote.SetValue(config["askNote"])
+		# Translators: a button that opens the history.
+		helper.addItem(wx.Button(self, label=_("&History..."))).Bind(
+			wx.EVT_BUTTON, lambda evt: self._showChild(historyDialog.HistoryDialog(self)))
 		# Translators: a button that writes a report about a device, to send to the developer.
 		helper.addItem(wx.Button(self, label=_("Rep&ort an unsupported or failing device..."))).Bind(
 			wx.EVT_BUTTON, self._onReport)
@@ -102,7 +108,20 @@ class BluetoothScalePanel(SettingsPanel):
 		self._update()
 
 	def _update(self):
-		self.makeDefault.Enable(self._index() is not None)
+		index = self._index()
+		self.makeDefault.Enable(index is not None)
+		self.users.Enable(index is not None and self._devices[index]["profile"] == xiaomi.PROFILE_ID)
+
+	def _onUsers(self, evt):
+		index = self._index()
+		if index is None or self._devices[index]["profile"] != xiaomi.PROFILE_ID:
+			return
+		device = self._devices[index]
+		with dialogs.UsersDialog(self, body.users(device)) as dialog:
+			if dialog.ShowModal() == wx.ID_OK:
+				device["users"] = dialog.users
+				device.pop("bodyProfile", None)
+		self.list.SetFocus()
 
 	def _index(self):
 		"""The selected scale, or None when nothing or only the placeholder is selected."""
@@ -129,6 +148,9 @@ class BluetoothScalePanel(SettingsPanel):
 		addresses = [d["address"] for d in self._devices]
 		if device["address"] in addresses:
 			index = addresses.index(device["address"])
+			for key in ("users", "bodyProfile"):
+				if key in self._devices[index]:
+					device[key] = self._devices[index][key]
 			self._devices[index] = device
 		else:
 			index = len(self._devices)
@@ -187,6 +209,9 @@ class BluetoothScalePanel(SettingsPanel):
 		isDefault = self._devices[index]["address"] == self._default
 		# Translators: a menu item of the list of saved scales.
 		add(_("Set as defaul&t"), self._toggleDefault, check=isDefault)
+		if self._devices[index]["profile"] == xiaomi.PROFILE_ID:
+			# Translators: a menu item of the list of saved scales.
+			add(_("User&s..."), lambda: self._onUsers(None))
 		# Translators: a menu item of the list of saved scales.
 		add(_("Rena&me...") + "\tF2", lambda: self._onRename(None))
 		# Translators: a menu item of the list of saved scales.

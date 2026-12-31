@@ -102,8 +102,16 @@ class ImportDialog(dialogs._Dialog):
 				control.SetSelection(index)
 			else:
 				control.SetValue(value)
-		# Translators: spoken after pasting an answer. {count} and {total} are numbers of fields.
-		ui.message(_("Filled {count} of {total} fields.").format(count=len(values), total=len(self._controls)))
+		optional = ("add", "stablePosition", "stableMask", "stableValue")
+		missing = [field for field in self._controls if field not in optional and not values.get(field)]
+		if not missing:
+			# Translators: spoken after pasting an answer that has every needed field.
+			ui.message(_("All needed fields are filled."))
+			return
+		self._controls[missing[0]].SetFocus()
+		# Translators: spoken after pasting an answer. {names} are names of fields.
+		ui.message(_("Not found in the answer: {names}").format(
+			names=", ".join(custom.HEADINGS[field] for field in missing)))
 
 	def _error(self, text, control):
 		gui.messageBox(text, self.GetTitle(), wx.OK | wx.ICON_ERROR, self)

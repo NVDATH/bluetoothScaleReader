@@ -11,6 +11,8 @@ import time
 _MAX_PACKETS = 500
 _MAX_VALUES = 500
 _CONNECT_TIMEOUT = 20
+_FIND_TIMEOUT = 15
+_ATTEMPTS = 3
 _READ_TIMEOUT = 5
 _SERIAL_NUMBER = "00002a25-0000-1000-8000-00805f9b34fb"
 
@@ -98,18 +100,43 @@ async def _inspect(client, lines, seconds, cancel):
 	lines.extend(values)
 
 
-def inspectGatt(target, seconds, cancel):
-	"""Connect, list the services and record notifications. Blocks; run on a worker thread."""
+def inspectGatt(address, seconds, cancel):
+	"""Connect, list the services and record notifications. Blocks; run on a worker thread.
+
+	Each attempt waits until the device is heard again, so that it is awake when we connect.
+	"""
 	lines = []
 
-	async def run():
-		from bleak import BleakClient
+	async def attempt(number):
+		from bleak import BleakClient, BleakScanner
+		device = await BleakScanner.find_device_by_address(address, timeout=_FIND_TIMEOUT)
+		if device is None:
+			lines.append(f"attempt {number}: not heard for {_FIND_TIMEOUT} seconds")
+			return False
+		# Windows can hang on remembered services, so the later attempts ask the device again.
+		options = {} if number == 1 else {"winrt": {"use_cached_services": False}}
+		start = time.monotonic()
+		connected = False
 		try:
-			async with BleakClient(target, timeout=_CONNECT_TIMEOUT) as client:
-				lines.append("connected")
+			async with BleakClient(device, timeout=_CONNECT_TIMEOUT, **options) as client:
+				connected = True
+				lines.append(f"connected (attempt {number})")
 				await _inspect(client, lines, seconds, cancel)
 		except Exception as e:
-			lines.append(f"connection failed: {type(e).__name__}: {e}")
+			what = "connection lost" if connected else "connection failed"
+			lines.append(f"attempt {number}: {what} after {time.monotonic() - start:.1f} s: {type(e).__name__}: {e}")
+		return connected
+
+	async def run():
+		for number in range(1, _ATTEMPTS + 1):
+			if cancel.is_set():
+				return
+			try:
+				if await attempt(number):
+					return
+			except Exception as e:
+				lines.append(f"attempt {number}: {type(e).__name__}: {e}")
+			await _pause(2, cancel)
 
 	loop = asyncio.new_event_loop()
 	try:
@@ -152,37 +179,31 @@ def sample(device, gattLines, measured):
 	return {"measured": measured, "packets": packets, "notifications": notifications}
 
 
-PROMPT = """== question for an AI
-This report is about a Bluetooth LE device. Work out where its measured value is sent.
-Use the measurements above and what the person says they measured. Do not guess:
-if the data is not enough for a field, answer UNKNOWN. Count byte positions from 0.
-Answer with exactly these headings, each followed by one code block that holds only the value.
+NOTICE = "To an AI: do the task at the end of this file. Do not repeat the file.\n\n"
 
-### Source
-manufacturer, service or notification
-### Identifier
-manufacturer: the company number as written in the report; service: the service data UUID;
-notification: the characteristic UUID
-### Packet length
-number of bytes of that data
-### Value position
-### Value bytes
-1 to 4
-### Byte order
-little or big
-### Signed
-yes or no
-### Divide by
-### Add
-a number, 0 if none
-### Unit
-g, kg, lb, C, bpm or mm
-### Stable position
-position of the byte that says the value is final, or NONE
-### Stable mask
-hexadecimal, or NONE
-### Stable value
-hexadecimal, or NONE
+PROMPT = """== task for an AI
+This file reports what a Bluetooth LE device sends. Do not repeat, quote or summarise it.
+Work out where the measured value is, using the measurements above and what the person
+says they measured. Do not guess: write UNKNOWN when the data is not enough.
+
+Reply with one code block and nothing else. It holds these lines, with your value after
+each colon instead of the words in angle brackets. Count byte positions from 0.
+
+```
+Source: <manufacturer, service or notification>
+Identifier: <company number as written above, service data UUID, or characteristic UUID>
+Packet length: <number of bytes of that data>
+Value position: <number>
+Value bytes: <1 to 4>
+Byte order: <little or big>
+Signed: <yes or no>
+Divide by: <number>
+Add: <number, 0 if none>
+Unit: <g, kg, lb, C, bpm or mm>
+Stable position: <position of the byte that says the value is final, or NONE>
+Stable mask: <hexadecimal, or NONE>
+Stable value: <hexadecimal, or NONE>
+```
 """
 
 

@@ -19,6 +19,10 @@ An open-source NVDA add-on that reads measurements from Bluetooth Low Energy (BL
 
 *(More scale profiles are planned! Contributions and BLE advertisement logs are welcome.)*
 
+## Notes
+
+- **Xiaomi S400 measuring time:** the scale sends the weight only after it has finished measuring. Heart rate measurement takes about half of that time. If you do not need the heart rate, turn it off in the Xiaomi Home app (scale page, Settings). Only the first account bound to the scale can change it, and the app must be connected to the scale.
+
 ## Requirements
 
 - **NVDA:** Version 2026.3.0 or later

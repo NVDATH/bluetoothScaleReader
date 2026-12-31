@@ -3,13 +3,17 @@
 
 import re
 
-from .profiles import KIND_BODY, KIND_KITCHEN, KIND_THERMOMETER, Reading
+from .profiles import KIND_BODY, KIND_DISTANCE, KIND_HEART, KIND_KITCHEN, KIND_THERMOMETER, Reading
 
 PROFILE_ID = "custom"
 NOTIFY_KEY = "notify"
 SOURCES = ("manufacturer", "service", "notification")
 ORDERS = ("little", "big")
-UNITS = ("g", "kg", "lb", "C", "bpm", "mm")
+_KINDS = {
+	"g": KIND_KITCHEN, "kg": KIND_BODY, "lb": KIND_BODY,
+	"C": KIND_THERMOMETER, "bpm": KIND_HEART, "mm": KIND_DISTANCE,
+}
+UNITS = tuple(_KINDS)
 # field: heading of the answer that the report asks an AI for
 HEADINGS = {
 	"source": "Source",
@@ -27,7 +31,7 @@ HEADINGS = {
 	"stableValue": "Stable value",
 }
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
-_SKIP = ("", "copy", "copy code", "text", "plaintext")
+
 
 
 class FieldError(ValueError):
@@ -36,23 +40,45 @@ class FieldError(ValueError):
 		self.field = field
 
 
+_CHOICES = {"source": SOURCES, "order": ORDERS, "signed": ("yes", "no"), "unit": UNITS}
+_HEX = r"(0x)?[0-9a-f]{1,2}"
+_NUMBER = r"-?\d+([.,]\d+)?"
+
+
+def _accept(field, text):
+	"""Return the value in this text, "" for UNKNOWN or NONE, or None when it cannot be this field."""
+	value = text.strip(" \t`*\"'.\u00b0")
+	low = value.lower()
+	if low in ("unknown", "none"):
+		return ""
+	if field in _CHOICES:
+		return next((option for option in _CHOICES[field] if option.lower() == low), None)
+	if field == "identifier":
+		pattern = _UUID.pattern + r"|[0-9a-f]{4}|\d{1,5}"
+	else:
+		pattern = _HEX if field in ("stableMask", "stableValue") else _NUMBER
+	return value if re.fullmatch(pattern, low) else None
+
+
 def parseAnswer(text):
-	"""Return {field: text} for every heading found; UNKNOWN and NONE become empty."""
-	lines = text.splitlines()
+	"""Return {field: text}. Takes "Name: value" lines, or a value below its heading.
+
+	Lines that fit no field are ignored, such as the buttons and warnings copied with an answer.
+	"""
+	names = {heading.lower(): field for field, heading in HEADINGS.items()}
 	values = {}
-	for field, heading in HEADINGS.items():
-		pattern = re.compile(r"[#*\s\d.]*" + re.escape(heading) + r"[*:\s]*", re.IGNORECASE)
-		for index, line in enumerate(lines):
-			if not pattern.fullmatch(line):
-				continue
-			for following in lines[index + 1:]:
-				value = following.strip()
-				if value.startswith("```") or value.lower() in _SKIP:
-					continue
-				value = value.strip("`").strip()
-				values[field] = "" if value.upper() in ("UNKNOWN", "NONE") or value.startswith("#") else value
-				break
-			break
+	field = None
+	for line in text.splitlines():
+		head, _colon, rest = line.partition(":")
+		key = head.strip(" \t#*-.`0123456789").lower()
+		if key in names:
+			field, line = names[key], rest
+		if field is None:
+			continue
+		value = _accept(field, line)
+		if value is not None:
+			values.setdefault(field, value)
+			field = None
 	return values
 
 
@@ -109,7 +135,7 @@ class CustomProfile:
 	def __init__(self, spec):
 		self._spec = spec
 		unit = spec["unit"]
-		self.kind = KIND_THERMOMETER if unit == "C" else KIND_BODY if unit in ("kg", "lb") else KIND_KITCHEN
+		self.kind = _KINDS[unit]
 		self.notifies = spec["source"] == "notification"
 		self.characteristic = spec["identifier"] if self.notifies else None
 
@@ -132,6 +158,8 @@ class CustomProfile:
 			stable = data[spec["stablePosition"]] & spec["stableMask"] == spec["stableValue"]
 		if self.kind == KIND_BODY:
 			stable = stable and value >= 2
+		elif self.kind == KIND_HEART:
+			stable = stable and value > 0
 		probes = (value,) if self.kind == KIND_THERMOMETER else ()
 		return Reading(value, spec["unit"], stable, measurementId=data.hex(), probes=probes)
 
