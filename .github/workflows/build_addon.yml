@@ -41,7 +41,10 @@ jobs:
     - name: Auto-format & Code checks
       run: |
         export PREK_SKIP=no-commit-to-branch,pyright
-        uv run prek run --all-files || true
+        # The two formatters can need several passes to agree.
+        for pass in 1 2 3 4 5; do
+          uv run prek run --all-files && break
+        done
         if [[ "${{ github.ref_type }}" != "tag" && -n "$(git status --porcelain)" ]]; then
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@github.com"
